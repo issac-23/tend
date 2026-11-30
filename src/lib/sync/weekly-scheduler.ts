@@ -17,14 +17,21 @@ export function startWeeklyUpload(
 ): () => void {
   let retry: ReturnType<typeof setTimeout> | undefined;
   let debounce: ReturnType<typeof setTimeout> | undefined;
+  let loggedRefusal = false;
 
   const runner = createRunner(async () => {
     clearTimeout(retry);
     if (!getSyncKey() || navigator.onLine === false) return;
     const out = await run();
-    if (out.status === 'offline' || out.status === 'error') {
+    // Retry only what can heal by itself (offline, server errors). A 4xx would be
+    // refused again, so log it once and wait for the next habit change instead.
+    if (out.status === 'offline' || (out.status === 'error' && (out.httpStatus ?? 500) >= 500)) {
       retry = setTimeout(trigger, WEEKLY_RETRY_MS);
+    } else if (out.status === 'error' && !loggedRefusal) {
+      loggedRefusal = true;
+      console.warn('tend weekly upload: the server refused the summary', out.httpStatus);
     }
+    if (out.status === 'ok') loggedRefusal = false;
   });
 
   function trigger() {

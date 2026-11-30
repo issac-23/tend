@@ -171,7 +171,7 @@ describe('uploadWeekly', () => {
 
   it('a server error keeps the week pending, a rejected key stops and says so', async () => {
     const f = fakeFetch((i) => (i === 0 ? 500 : 401));
-    expect(await upload(WED, f)).toEqual({ status: 'error' });
+    expect(await upload(WED, f)).toEqual({ status: 'error', httpStatus: 500 });
     expect(await upload(WED, f)).toEqual({ status: 'unauthorized' });
     expect(f.calls).toHaveLength(2);
     const ok = fakeFetch();
@@ -217,6 +217,22 @@ describe('startWeeklyUpload', () => {
     await vi.advanceTimersByTimeAsync(WEEKLY_RETRY_MS * 3);
     expect(run).toHaveBeenCalledTimes(3);
     stop();
+  });
+
+  it('does not retry an upload the server refused with a 4xx', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setSyncKey(KEY);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const run = vi.fn(async () => ({ status: 'error' as const, httpStatus: 400 }));
+    const stop = startWeeklyUpload(db, run);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(WEEKLY_RETRY_MS * 3);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    stop();
+    warn.mockRestore();
   });
 
   it('uploads when the tab becomes visible and after a debounced habit change', async () => {
