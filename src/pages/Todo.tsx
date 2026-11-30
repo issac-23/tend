@@ -17,8 +17,8 @@ import { success as hapticSuccess, tap as hapticTap } from '../lib/haptic';
 
 const TAB_LABEL: Record<TodoStatus, string> = {
   todo: 'To-do',
-  pending: 'Started',
-  completed: 'Done',
+  pending: 'Pending',
+  completed: 'Completed',
   cancelled: 'Cancelled',
 };
 
