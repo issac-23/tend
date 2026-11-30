@@ -8,6 +8,15 @@ export function weekStart(d: Date = new Date()) {
   return startOfWeek(d, { weekStartsOn: 1 }); // Mon
 }
 
+/** Monday of d's week, as a day key, in the device's local time. */
+export const weekStartKey = (d: Date = new Date()) => dateKey(weekStart(d));
+
+/** The seven day keys of the Monday-to-Sunday week that starts on the given Monday key. */
+export function weekDays(mondayKey: string): string[] {
+  const monday = parseISO(mondayKey);
+  return Array.from({ length: 7 }, (_, i) => dateKey(addDays(monday, i)));
+}
+
 export function lastNDays(n: number, end: Date = new Date()): string[] {
   const out: string[] = [];
   for (let i = n - 1; i >= 0; i--) out.push(dateKey(subDays(end, i)));
