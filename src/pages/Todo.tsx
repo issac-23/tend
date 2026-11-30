@@ -8,7 +8,7 @@ import { db, TODO_CATEGORIES, TODO_STATUSES, type Todo, type TodoCategory, type 
 import TodoRow from '../components/TodoRow';
 import TodoSheet from '../components/TodoSheet';
 import Toast from '../components/Toast';
-import { MAX_TITLE_LENGTH, TOAST_MS } from '../lib/sync/config';
+import { JUST_NOW_MS, MAX_TITLE_LENGTH, STATUS_REFRESH_MS, TOAST_MS } from '../lib/sync/config';
 import { getSyncKey } from '../lib/sync/key';
 import { useSyncStatus } from '../lib/sync/status';
 import { CATEGORY_DOT } from '../lib/todoStyle';
@@ -76,7 +76,7 @@ function useNow(everyMs: number) {
 
 function SyncLine({ pending }: { pending: number }) {
   const s = useSyncStatus();
-  const now = useNow(15_000);
+  const now = useNow(STATUS_REFRESH_MS);
   const hasKey = !!getSyncKey();
   const saved = pending > 0 ? `, ${pending} waiting` : '';
 
@@ -87,7 +87,7 @@ function SyncLine({ pending }: { pending: number }) {
   else if (s.last === 'error') text = `couldn't reach sync, will retry${saved}`;
   else if (s.syncing && s.lastSyncAt === null) text = 'syncing...';
   else if (s.lastSyncAt !== null) {
-    const ago = now - s.lastSyncAt < 10_000 ? 'just now' : `${formatDistanceToNowStrict(s.lastSyncAt)} ago`;
+    const ago = now - s.lastSyncAt < JUST_NOW_MS ? 'just now' : `${formatDistanceToNowStrict(s.lastSyncAt)} ago`;
     text = `synced ${ago}${saved}`;
   } else text = 'not synced yet';
 

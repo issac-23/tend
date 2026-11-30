@@ -92,6 +92,14 @@ describe('applyReply merge rules', () => {
       expect((await db.todos.get('behind'))!.dirty).toBe(1);
     });
 
+    it('keeps the row dirty, and re-stamps it, when the server kept a different copy at the same stamp', async () => {
+      await db.todos.put(row('a', { title: 'mine', dirty: 1 }));
+      await applyReply(db, new Map([['a', iso(T0)]]), { tasks: [task('a', { title: 'drift' })], rejected: [] });
+      const r = (await db.todos.get('a'))!;
+      expect(r).toMatchObject({ title: 'mine', dirty: 1 });
+      expect(r.updatedAt > iso(T0)).toBe(true);
+    });
+
     it('keeps the flag when the row was edited after it was sent', async () => {
       await db.todos.put(row('a', { dirty: 1, updatedAt: iso(T0 + 7) }));
       await applyReply(db, new Map([['a', iso(T0)]]), { tasks: [task('a')], rejected: [] });
@@ -205,6 +213,49 @@ describe('two devices against a fake API', () => {
       expect(local.get('shared')!.title).toBe('drift title');
     });
   }
+
+  it('drift and the phone end up with identical lists, whoever pushes first', async () => {
+    for (const phoneFirst of [true, false]) {
+      const api = new FakeApi();
+      const phone = newDb();
+      const drift = new Map<string, SyncedTask>();
+      const driftSync = async (edits: SyncedTask[]) => {
+        const res = await api.fetch('/api/tasks', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${KEY}` },
+          body: JSON.stringify({ tasks: edits }),
+        });
+        const data = (await res.json()) as { tasks: SyncedTask[] };
+        drift.clear();
+        data.tasks.forEach((t) => drift.set(t.id, t));
+      };
+      const phoneSync = () => syncOnce(phone, { key: KEY, fetchFn: api.fetch });
+
+      await driftSync([task('x', { title: 'x', updatedAt: iso(Date.now() - 60_000) })]);
+      await phoneSync();
+      const added = (await addTodo(phone, 'phone new', 'work'))!; // offline edit
+      await renameTodo(phone, 'x', 'phone x');
+      const driftEdits = [
+        { ...drift.get('x')!, title: 'drift x', updatedAt: iso(Date.now() + 5_000) },
+        task('d', { title: 'drift new', updatedAt: iso(Date.now()) }),
+      ];
+      if (phoneFirst) {
+        await phoneSync();
+        await driftSync(driftEdits);
+        await phoneSync();
+      } else {
+        await driftSync(driftEdits);
+        await phoneSync();
+      }
+      await driftSync([]); // drift pulls
+      const phoneRows = Object.fromEntries((await phone.todos.toArray()).map((r) => [r.id, { ...r, dirty: undefined }]));
+      expect(JSON.parse(JSON.stringify(phoneRows))).toEqual(Object.fromEntries(drift));
+      expect(JSON.parse(JSON.stringify(phoneRows))).toEqual(Object.fromEntries(api.tasks));
+      expect(phoneRows['x'].title).toBe('drift x');
+      expect(phoneRows[added.id].title).toBe('phone new');
+      expect(phoneRows['d'].title).toBe('drift new');
+    }
+  });
 
   it('a phone edit made after drift last touched a task wins on both sides', async () => {
     const api = new FakeApi();

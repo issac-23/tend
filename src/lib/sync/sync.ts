@@ -44,11 +44,21 @@ function strip(row: Todo): SyncedTask {
   };
 }
 
+function sameContent(a: SyncedTask, b: SyncedTask): boolean {
+  return (
+    a.title === b.title &&
+    a.category === b.category &&
+    a.status === b.status &&
+    a.createdAt === b.createdAt &&
+    a.deletedAt === b.deletedAt
+  );
+}
+
 /**
  * Merge a server reply into Dexie in one transaction.
  *  - A remote task is taken only if strictly newer than the local copy; ties keep local.
  *  - A dirty flag is cleared only for a row that was sent, is unchanged since it
- *    was sent, was not rejected, and that the server now holds at that updatedAt or newer.
+ *    was sent, was not rejected, and that the server now holds with the same content.
  *  - A rejected row stays dirty; if its stamp is ahead of the server clock it is
  *    re-stamped so the next cycle can be accepted.
  */
@@ -81,7 +91,14 @@ export async function applyReply(
         continue;
       }
       const server = remote.get(id);
-      if (server && server.updatedAt >= sentStamp) await db.todos.put({ ...local, dirty: 0 });
+      if (!server || server.updatedAt < sentStamp) continue; // not confirmed
+      if (sameContent(local, server)) {
+        await db.todos.put({ ...local, dirty: 0 });
+      } else {
+        // Same stamp, different content: the server kept another device's copy on the tie.
+        // Re-stamp so the next push settles it instead of the two sides staying apart.
+        await db.todos.put({ ...local, updatedAt: nextStamp(server.updatedAt, now) });
+      }
     }
   });
 }

@@ -14,6 +14,10 @@ export const MAX_BATCH = 1000;
 export const MAX_ROUNDS = 5;
 /** Matches the API's MAX_TITLE_LENGTH. */
 export const MAX_TITLE_LENGTH = 500;
+/** The sync line re-renders this often so "synced 2 min ago" stays fresh. */
+export const STATUS_REFRESH_MS = 15_000;
+/** Under this, the sync line says "just now". */
+export const JUST_NOW_MS = 10_000;
 /** How long a toast stays on the To-do page. */
 export const TOAST_MS = 3500;
 /** Long-press time on a task row to open its menu. */
