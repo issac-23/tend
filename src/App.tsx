@@ -11,6 +11,7 @@ import { db, seedIfEmpty } from './db';
 import { maybeFireDailyReminder } from './lib/notify';
 import { registerServiceWorker, type SwUpdate } from './lib/sw';
 import { startSync } from './lib/sync/scheduler';
+import { startWeeklyUpload } from './lib/sync/weekly-scheduler';
 import { RefreshCw } from 'lucide-react';
 
 export default function App() {
@@ -47,6 +48,9 @@ export default function App() {
 
   // Offline-first to-do sync; does nothing until a key is set in Settings.
   useEffect(() => startSync(db), []);
+
+  // Sends the week's summary to the private API for Monday's recap; also needs a key.
+  useEffect(() => startWeeklyUpload(db), []);
 
   return (
     <BrowserRouter>

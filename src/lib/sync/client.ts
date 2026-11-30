@@ -8,9 +8,10 @@ export type Reply =
   | { kind: 'offline' } // network failure or timeout
   | { kind: 'error'; status: number };
 
-/** One request to the sync API with a timeout. Never throws. */
-export async function call(
-  method: 'GET' | 'POST',
+/** One request to a sync API endpoint with a timeout. Never throws. */
+export async function request(
+  url: string,
+  method: 'GET' | 'POST' | 'PUT',
   key: string,
   body?: unknown,
   fetchFn: FetchFn = (...a) => fetch(...a),
@@ -18,7 +19,7 @@ export async function call(
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetchFn(SYNC_URL, {
+    const res = await fetchFn(url, {
       method,
       headers: {
         Authorization: `Bearer ${key}`,
@@ -40,6 +41,16 @@ export async function call(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** One request to the to-do endpoint (/api/tasks). */
+export function call(
+  method: 'GET' | 'POST',
+  key: string,
+  body?: unknown,
+  fetchFn?: FetchFn,
+): Promise<Reply> {
+  return request(SYNC_URL, method, key, body, fetchFn);
 }
 
 export type KeyTest = 'ok' | 'wrong-key' | 'offline' | 'error';

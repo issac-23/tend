@@ -2,6 +2,16 @@
 
 /** Path of the same-origin sync endpoint. */
 export const SYNC_URL = '/api/tasks';
+/** Path of the weekly-summary endpoint. */
+export const WEEKLY_URL = '/api/weekly';
+/** Largest summary the API takes, in bytes (api/_lib/config.ts MAX_SUMMARY_BYTES). */
+export const WEEKLY_MAX_SUMMARY_BYTES = 20 * 1024;
+/** Wait after a habit change before uploading, so a burst of taps is one request. */
+export const WEEKLY_DEBOUNCE_MS = 3000;
+/** Retry a failed (offline or server error) weekly upload after this long. */
+export const WEEKLY_RETRY_MS = 60_000;
+/** Weeks of sent-state remembered in this browser. */
+export const WEEKLY_KEEP_SENT = 4;
 /** Each request is aborted after this long. */
 export const REQUEST_TIMEOUT_MS = 10_000;
 /** How often to sync while the tab is visible. */
