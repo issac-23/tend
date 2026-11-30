@@ -18,7 +18,7 @@ export type WeeklyOutcome =
   | { status: 'no-key' }
   | { status: 'unauthorized' }
   | { status: 'offline' }
-  | { status: 'error' };
+  | { status: 'error'; httpStatus?: number };
 
 type SentState = {
   /** Per week (Monday key): fingerprint of the summary last accepted, and when. */
@@ -136,7 +136,7 @@ export async function uploadWeekly(
       );
       if (reply.kind === 'unauthorized') return { status: 'unauthorized' };
       if (reply.kind === 'offline') return { status: 'offline' };
-      if (reply.kind === 'error') return { status: 'error' };
+      if (reply.kind === 'error') return { status: 'error', httpStatus: reply.status };
       state.sent[week] = { h, at: now().getTime() };
       sent.push(week);
     }
