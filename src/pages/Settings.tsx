@@ -2,8 +2,104 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Habit } from '../db';
 import { notifEnabled, setNotifEnabled, notifHour, setNotifHour, requestNotifPermission, registerPeriodicSync } from '../lib/notify';
-import { Download, Upload, Bell, ArchiveRestore, Trash2 } from 'lucide-react';
+import { Download, Upload, Bell, ArchiveRestore, Trash2, RefreshCw } from 'lucide-react';
+import { getSyncKey, setSyncKey, clearSyncKey, maskKey } from '../lib/sync/key';
+import { testKey, type KeyTest } from '../lib/sync/client';
 import HabitReorderList from '../components/HabitReorderList';
+
+const TEST_COPY: Record<KeyTest | 'testing', string> = {
+  testing: 'Testing...',
+  ok: 'Connected. The key works.',
+  'wrong-key': 'Wrong key. Check it and paste again.',
+  offline: "Can't reach the server. You're offline, or it timed out.",
+  error: "The server answered with an error. Sync may not be set up yet, or try again in a minute.",
+};
+
+function DriftSync() {
+  const [saved, setSaved] = useState(getSyncKey());
+  const [draft, setDraft] = useState('');
+  const [result, setResult] = useState<KeyTest | 'testing' | null>(null);
+
+  function save() {
+    if (!draft.trim()) return;
+    setSyncKey(draft);
+    setSaved(getSyncKey());
+    setDraft('');
+    setResult(null);
+  }
+
+  async function test() {
+    setResult('testing');
+    setResult(await testKey(saved));
+  }
+
+  function remove() {
+    if (!confirm('Remove the sync key from this device? Your to-dos stay here, they just stop syncing.')) return;
+    clearSyncKey();
+    setSaved('');
+    setResult(null);
+  }
+
+  return (
+    <section className="bg-surface rounded-2xl p-4 mb-4">
+      <div className="text-xs uppercase tracking-wider text-muted mb-2">drift sync</div>
+      <p className="text-[11px] text-muted mb-3 leading-relaxed">
+        Paste this device's key to share your To-do list with drift on your computer. It's kept on this device only.
+      </p>
+      {saved ? (
+        <>
+          <div className="flex items-center gap-2">
+            <code className="flex-1 min-w-0 bg-surface2 rounded-xl px-3 py-2.5 text-sm tracking-wider truncate" aria-label="Saved key, masked">
+              {maskKey(saved)}
+            </code>
+            <button
+              onClick={test}
+              disabled={result === 'testing'}
+              className="px-3 py-2.5 rounded-xl bg-surface2 text-sm flex items-center gap-1.5 active:scale-95 transition-transform disabled:opacity-50"
+            >
+              <RefreshCw size={13} /> Test
+            </button>
+            <button
+              onClick={remove}
+              className="w-10 h-10 rounded-xl text-red-400/80 flex items-center justify-center active:scale-90 transition-transform"
+              aria-label="Remove sync key"
+              title="Remove key"
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+          {result && (
+            <p role="status" className={`text-[11px] mt-2 ${result === 'ok' ? 'text-emerald-400' : result === 'testing' ? 'text-muted' : 'text-red-400'}`}>
+              {TEST_COPY[result]}
+            </p>
+          )}
+        </>
+      ) : (
+        <div className="flex gap-2">
+          <input
+            type="password"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && save()}
+            placeholder="paste key"
+            aria-label="drift sync key"
+            className="flex-1 min-w-0 bg-surface2 rounded-xl px-3 py-2.5 text-sm placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-white/30"
+          />
+          <button
+            onClick={save}
+            disabled={!draft.trim()}
+            className="px-4 rounded-xl bg-white text-black text-sm font-medium active:scale-95 transition-transform disabled:opacity-30"
+          >
+            Save
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export default function Settings() {
   const habits = useLiveQuery(() => db.habits.filter((h) => !h.archivedAt && !h.onDeckAt).sortBy('order'));
@@ -126,6 +222,8 @@ export default function Settings() {
           Most reliable while the app is open. Android Chrome can also fire when it's closed if you've installed tend as an app.
         </p>
       </section>
+
+      <DriftSync />
 
       {archived && archived.length > 0 && (
         <section className="bg-surface rounded-2xl p-4 mb-4">
