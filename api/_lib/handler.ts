@@ -9,6 +9,8 @@ export interface ApiRequest {
   headers: Record<string, string | string[] | undefined>
   /** Raw request body. */
   body?: string
+  /** Request path and query, e.g. /api/weekly?week=2026-05-11. */
+  url?: string
 }
 
 export interface ApiResponse {
@@ -32,7 +34,7 @@ const BASE_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
 }
 
-function json(status: number, data: unknown, extra: Record<string, string> = {}): ApiResponse {
+export function json(status: number, data: unknown, extra: Record<string, string> = {}): ApiResponse {
   return { status, headers: { ...BASE_HEADERS, ...extra }, body: JSON.stringify(data) }
 }
 

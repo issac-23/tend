@@ -43,3 +43,31 @@ Keys must never be committed. This repository is public: no keys, tokens or depl
 ## Concurrency
 
 The merge runs as one Lua script inside Redis, so two simultaneous POSTs cannot lose each other's updates. Tasks live in one hash, `drift:tasks`, keyed by id.
+
+## Weekly summary (`/api/weekly`)
+
+tend uploads each week's habit summary here so the laptop can write a Monday reflection note without the phone being on. It is a second Vercel function (`api/weekly.ts`) on the same Redis, with the same keys, bearer auth, 503 rules and no CORS. Only `GET`, `PUT` and `OPTIONS` exist.
+
+`PUT /api/weekly` takes one week:
+
+```json
+{ "weekStart": "2026-06-01", "summary": "Week: 6/1/2026 - 6/7/2026 ...", "updatedAt": "2026-06-03T09:30:00.000Z" }
+```
+
+`weekStart` must be a real date that is a Monday (weeks run Monday to Sunday in the phone's local time), at most 14 days after the server's date. `summary` is 1 to 20480 bytes of text. `updatedAt` is ISO and must not be more than 5 minutes ahead of the server clock. Unknown keys are rejected and the body is at most 64 KB. The reply is `{ "weekStart", "updatedAt", "applied" }`: `updatedAt` is the one now stored for that week (null if the week was too old to keep) and `applied` says whether this copy won.
+
+Rule per week: last writer wins on `updatedAt`, strictly newer replaces, a tie keeps the stored copy. Only the newest 12 weeks are kept; older ones are removed in the same Redis call as the write.
+
+`GET /api/weekly?week=YYYY-MM-DD` returns that week's record `{ weekStart, summary, updatedAt }`. `GET /api/weekly` returns the record with the latest `weekStart`. Both return 404 when there is none; a `week` that is not a Monday date returns 400.
+
+Status codes: 200 ok, 204 OPTIONS, 400 invalid body or week, 401 bad or missing key, 404 no record, 405 other methods, 413 body too large, 503 sync not configured, 500 storage error.
+
+Storage: one hash, `drift:weekly`, keyed by `weekStart`. The write and the trim run as one Lua script, like the task merge.
+
+## Fetching last week on the laptop
+
+`scripts/fetch-weekly.mjs` needs only `node`. It reads `url` and `key` from `~/.drift/sync.json` (the same file drift uses; `DRIFT_SYNC_FILE` or `--key-file` points elsewhere, `--url` or `DRIFT_SYNC_URL` overrides the address), fetches last week's summary (or `--week YYYY-MM-DD`) and prints it as Markdown. It never prints the key. Exit codes: 0 ok, 1 usage or setup problem, 2 key rejected (401), 3 no summary for that week (404), 4 offline or server error.
+
+```
+node scripts/fetch-weekly.mjs > "weekly-input.md"
+```

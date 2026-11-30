@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { MAX_BODY_BYTES } from './config.js'
-import { handleTasks, type HandlerDeps } from './handler.js'
+import { handleTasks, type ApiRequest, type ApiResponse, type HandlerDeps } from './handler.js'
+import { handleWeekly, type WeeklyHandlerDeps } from './weekly-handler.js'
 
 /** Reads the body up to MAX_BODY_BYTES; resolves null when it is larger. */
 function readBody(req: IncomingMessage): Promise<string | null> {
@@ -26,11 +27,11 @@ function readBody(req: IncomingMessage): Promise<string | null> {
   })
 }
 
-/** Adapts handleTasks to a Vercel Node function (req, res). */
-export function toNodeHandler(deps: HandlerDeps) {
+/** Shared Vercel Node (req, res) adapter. Methods in bodyMethods have their body read, capped at MAX_BODY_BYTES. */
+function adapt(handle: (req: ApiRequest) => Promise<ApiResponse>, bodyMethods: string[]) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     let body: string | undefined
-    if (req.method === 'POST') {
+    if (bodyMethods.includes(req.method ?? '')) {
       const read = await readBody(req).catch(() => null)
       if (read === null) {
         res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' })
@@ -39,8 +40,18 @@ export function toNodeHandler(deps: HandlerDeps) {
       }
       body = read
     }
-    const out = await handleTasks({ method: req.method ?? 'GET', headers: req.headers, body }, deps)
+    const out = await handle({ method: req.method ?? 'GET', headers: req.headers, body, url: req.url })
     res.writeHead(out.status, out.headers)
     res.end(out.body)
   }
+}
+
+/** Adapts handleTasks to a Vercel Node function (req, res). */
+export function toNodeHandler(deps: HandlerDeps) {
+  return adapt((r) => handleTasks(r, deps), ['POST'])
+}
+
+/** Adapts handleWeekly to a Vercel Node function (req, res). */
+export function toWeeklyNodeHandler(deps: WeeklyHandlerDeps) {
+  return adapt((r) => handleWeekly(r, deps), ['PUT'])
 }
