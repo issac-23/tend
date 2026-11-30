@@ -12,7 +12,7 @@ const TEST_COPY: Record<KeyTest | 'testing', string> = {
   ok: 'Connected. The key works.',
   'wrong-key': 'Wrong key. Check it and paste again.',
   offline: "Can't reach the server. You're offline, or it timed out.",
-  error: 'The server answered, but sync is not set up there.',
+  error: "The server answered with an error. Sync may not be set up yet, or try again in a minute.",
 };
 
 function DriftSync() {
