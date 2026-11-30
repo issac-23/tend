@@ -5,10 +5,12 @@ import Insights from './pages/Insights';
 import Weekly from './pages/Weekly';
 import Settings from './pages/Settings';
 import OnDeck from './pages/OnDeck';
+import TodoPage from './pages/Todo';
 import Nav from './components/Nav';
 import { db, seedIfEmpty } from './db';
 import { maybeFireDailyReminder } from './lib/notify';
 import { registerServiceWorker, type SwUpdate } from './lib/sw';
+import { startSync } from './lib/sync/scheduler';
 import { RefreshCw } from 'lucide-react';
 
 export default function App() {
@@ -43,12 +45,16 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
+  // Offline-first to-do sync; does nothing until a key is set in Settings.
+  useEffect(() => startSync(db), []);
+
   return (
     <BrowserRouter>
       <div className="min-h-screen flex flex-col max-w-md mx-auto safe-top">
         <main className="flex-1 pb-24">
           <Routes>
             <Route path="/" element={<Today />} />
+            <Route path="/todo" element={<TodoPage />} />
             <Route path="/insights" element={<Insights />} />
             <Route path="/weekly" element={<Weekly />} />
             <Route path="/on-deck" element={<OnDeck />} />

@@ -36,13 +36,34 @@ export type Tap = {
   ts: string;       // ISO instant
 };
 
-class TendDB extends Dexie {
+// A to-do shared with drift (desktop) through /api/tasks. Fields match
+// api/_lib/schema.ts; `dirty` is local only and is never sent.
+export const TODO_CATEGORIES = ['school', 'emails', 'work', 'life'] as const;
+export const TODO_STATUSES = ['todo', 'pending', 'completed', 'cancelled'] as const;
+export type TodoCategory = (typeof TODO_CATEGORIES)[number];
+export type TodoStatus = (typeof TODO_STATUSES)[number];
+
+export type SyncedTask = {
+  id: string;
+  title: string;
+  category: TodoCategory;
+  status: TodoStatus;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+};
+
+// IndexedDB can't index booleans, so dirty is 0 or 1.
+export type Todo = SyncedTask & { dirty: 0 | 1 };
+
+export class TendDB extends Dexie {
   habits!: Table<Habit, number>;
   entries!: Table<Entry, number>;
   taps!: Table<Tap, number>;
+  todos!: Table<Todo, string>;
 
-  constructor() {
-    super('tend');
+  constructor(name = 'tend') {
+    super(name);
     this.version(1).stores({
       habits: '++id, order, archivedAt',
       entries: '++id, habitId, date, [habitId+date]',
@@ -84,6 +105,13 @@ class TendDB extends Dexie {
           ts: e.updatedAt ?? e.createdAt,
         }));
       if (seeded.length) await tx.table('taps').bulkAdd(seeded);
+    });
+    // v4: to-dos synced with drift. New table only; habit data is untouched.
+    this.version(4).stores({
+      habits: '++id, order, archivedAt',
+      entries: '++id, habitId, date, [habitId+date]',
+      taps: '++id, habitId, date, ts, [habitId+date]',
+      todos: 'id, status, category, dirty',
     });
   }
 }

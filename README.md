@@ -46,3 +46,7 @@ Everything lives in IndexedDB on the device. Export regularly from **Settings â†
 2. Tap **Reflect with Claude** â€” copies a prompt with your stats to clipboard, opens claude.ai in a new tab
 3. Paste (Ctrl/Cmd+V or long-press), hit send
 4. Talk it through. Ask Claude to write you a markdown summary for Obsidian at the end. Copy that out.
+
+## To-do and drift sync
+
+The **To-do** tab shows the same list as the drift desktop app. It works offline and syncs through `/api/tasks` (see `docs/sync-api.md`). Paste this device's key under **Settings, drift sync**; it is stored in this browser only. Without a key the tab still works, it just doesn't sync. To-dos are not part of the JSON backup, the server holds the shared copy.
