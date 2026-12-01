@@ -63,4 +63,8 @@ Test a push: `curl -X POST -H "Authorization: Bearer $TOKEN" "$URL/api/push-send
 
 ### Add tasks from claude.ai (phone included)
 
-`/api/mcp/<secret>` is a remote MCP connector with `add_task`, `list_tasks` and `set_task_status` (no delete). Set `DRIFT_MCP_SECRET` in Vercel to a random string of at least 24 characters (`openssl rand -hex 24`), redeploy, then in claude.ai go to Settings, Connectors, Add custom connector, and enter `https://<your-tend>/api/mcp/<secret>`. The URL is the only credential, so keep it private; to rotate it, change the env var and re-add the connector. Tasks added this way sync to drift within about a minute.
+`/api/mcp` is a remote MCP connector (`add_task`, `list_tasks`, `set_task_status`; no delete) protected by OAuth, so there is no secret in a URL. Access tokens last an hour and refresh tokens rotate on every use, so credentials renew themselves.
+
+Setup: set `DRIFT_OAUTH_PASSPHRASE` in Vercel (12+ characters; you type it once on a login page when connecting), redeploy, then in claude.ai go to Settings, Connectors, Add custom connector and enter `https://<your-tend>/api/mcp`. Claude registers itself, sends you to a tend login page, and you enter the passphrase.
+
+Notes: only `claude.ai` and `claude.com` (and loopback) callbacks may register; override with `OAUTH_REDIRECT_HOSTS` (comma-separated) if the connector reports an invalid redirect. Five wrong passphrases lock the login for 15 minutes. To revoke access, delete the `oauth:*` keys in Redis or change the passphrase and delete them. Optional `PUBLIC_URL` pins the issuer URL (for example a custom domain).

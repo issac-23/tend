@@ -63,3 +63,24 @@ export function isTask(t: unknown): t is Task {
 
 export const TASKS_KEY = 'drift:tasks';
 export const SUBS_KEY = 'drift:push-subs';
+
+/** Redis-backed KV used by the OAuth code (see oauth.ts). */
+export const redisKV = {
+  async set(k: string, v: string, exSec: number) {
+    await redis(['SET', k, v, 'EX', exSec]);
+  },
+  async get(k: string) {
+    return redis<string | null>(['GET', k]);
+  },
+  async getdel(k: string) {
+    return redis<string | null>(['GETDEL', k]);
+  },
+  async incr(k: string, exSec: number) {
+    const n = await redis<number>(['INCR', k]);
+    if (n === 1) await redis(['EXPIRE', k, exSec]);
+    return n;
+  },
+};
+
+export const originOf = (req: VercelRequest) =>
+  process.env.PUBLIC_URL?.replace(/\/+$/, '') ?? `https://${req.headers.host}`;

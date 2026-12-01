@@ -1,5 +1,8 @@
 {
   "rewrites": [
-    { "source": "/((?!api|assets|favicon.svg|icon-192.svg|icon-512.svg|manifest.webmanifest|sw.js).*)", "destination": "/index.html" }
+    { "source": "/.well-known/oauth-authorization-server", "destination": "/api/oauth/as-metadata" },
+    { "source": "/.well-known/oauth-protected-resource", "destination": "/api/oauth/pr-metadata" },
+    { "source": "/.well-known/oauth-protected-resource/:path*", "destination": "/api/oauth/pr-metadata" },
+    { "source": "/((?!api|\\.well-known|assets|favicon.svg|icon-192.svg|icon-512.svg|manifest.webmanifest|sw.js).*)", "destination": "/index.html" }
   ]
 }
