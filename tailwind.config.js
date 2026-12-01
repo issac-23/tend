@@ -14,6 +14,11 @@ export default {
         muted: '#7a7a7a',
         text: '#f5f5f5',
         accent: '#ffffff',
+        // To-do categories, same as drift.
+        school: '#9be0bf',
+        emails: '#fde68a',
+        work: '#a5b4fc',
+        life: '#fdba9a',
       },
       animation: {
         'fade-in': 'fadeIn 200ms ease-out',

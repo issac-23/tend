@@ -4,13 +4,14 @@ import Today from './pages/Today';
 import Insights from './pages/Insights';
 import Weekly from './pages/Weekly';
 import Settings from './pages/Settings';
-import Tasks from './pages/Tasks';
 import OnDeck from './pages/OnDeck';
+import TodoPage from './pages/Todo';
 import Nav from './components/Nav';
 import { db, seedIfEmpty } from './db';
 import { maybeFireDailyReminder } from './lib/notify';
-import { syncTasks } from './lib/tasksync';
 import { registerServiceWorker, type SwUpdate } from './lib/sw';
+import { startSync } from './lib/sync/scheduler';
+import { startWeeklyUpload } from './lib/sync/weekly-scheduler';
 import { RefreshCw } from 'lucide-react';
 
 export default function App() {
@@ -28,12 +29,8 @@ export default function App() {
     }
 
     checkReminder();
-    syncTasks();
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
-        checkReminder();
-        syncTasks();
-      }
+      if (!document.hidden) checkReminder();
     });
 
     if ('serviceWorker' in navigator) {
@@ -43,15 +40,17 @@ export default function App() {
     }
 
     const id = setInterval(checkReminder, 60 * 60 * 1000);
-    const syncId = setInterval(syncTasks, 60 * 1000);
 
     registerServiceWorker((u) => setUpdate(u));
 
-    return () => {
-      clearInterval(id);
-      clearInterval(syncId);
-    };
+    return () => clearInterval(id);
   }, []);
+
+  // Offline-first to-do sync; does nothing until a key is set in Settings.
+  useEffect(() => startSync(db), []);
+
+  // Sends the week's summary to the private API for Monday's recap; also needs a key.
+  useEffect(() => startWeeklyUpload(db), []);
 
   return (
     <BrowserRouter>
@@ -59,7 +58,7 @@ export default function App() {
         <main className="flex-1 pb-24">
           <Routes>
             <Route path="/" element={<Today />} />
-            <Route path="/tasks" element={<Tasks />} />
+            <Route path="/todo" element={<TodoPage />} />
             <Route path="/insights" element={<Insights />} />
             <Route path="/weekly" element={<Weekly />} />
             <Route path="/on-deck" element={<OnDeck />} />

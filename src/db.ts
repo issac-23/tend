@@ -36,29 +36,34 @@ export type Tap = {
   ts: string;       // ISO instant
 };
 
-export const TASK_CATEGORIES = ['school', 'emails', 'work', 'life'] as const;
-export const TASK_STATUSES = ['todo', 'pending', 'completed', 'cancelled'] as const;
+// A to-do shared with drift (desktop) through /api/tasks. Fields match
+// api/_lib/schema.ts; `dirty` is local only and is never sent.
+export const TODO_CATEGORIES = ['school', 'emails', 'work', 'life'] as const;
+export const TODO_STATUSES = ['todo', 'pending', 'completed', 'cancelled'] as const;
+export type TodoCategory = (typeof TODO_CATEGORIES)[number];
+export type TodoStatus = (typeof TODO_STATUSES)[number];
 
-// Shared shape with the drift desktop app. updatedAt drives last-write-wins sync;
-// deletedAt is a tombstone so deletes sync too.
-export type Task = {
+export type SyncedTask = {
   id: string;
   title: string;
-  category: (typeof TASK_CATEGORIES)[number];
-  status: (typeof TASK_STATUSES)[number];
+  category: TodoCategory;
+  status: TodoStatus;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
 };
 
-class TendDB extends Dexie {
+// IndexedDB can't index booleans, so dirty is 0 or 1.
+export type Todo = SyncedTask & { dirty: 0 | 1 };
+
+export class TendDB extends Dexie {
   habits!: Table<Habit, number>;
   entries!: Table<Entry, number>;
   taps!: Table<Tap, number>;
-  tasks!: Table<Task, string>;
+  todos!: Table<Todo, string>;
 
-  constructor() {
-    super('tend');
+  constructor(name = 'tend') {
+    super(name);
     this.version(1).stores({
       habits: '++id, order, archivedAt',
       entries: '++id, habitId, date, [habitId+date]',
@@ -101,12 +106,12 @@ class TendDB extends Dexie {
         }));
       if (seeded.length) await tx.table('taps').bulkAdd(seeded);
     });
-    // v4: tasks synced with drift.
+    // v4: to-dos synced with drift. New table only; habit data is untouched.
     this.version(4).stores({
       habits: '++id, order, archivedAt',
       entries: '++id, habitId, date, [habitId+date]',
       taps: '++id, habitId, date, ts, [habitId+date]',
-      tasks: 'id, status, updatedAt',
+      todos: 'id, status, category, dirty',
     });
   }
 }

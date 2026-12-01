@@ -1,0 +1,73 @@
+# Sync API
+
+A small private API that lets drift (desktop) and the To-do tab in tend (phone) share one task list. It runs as a Vercel Node function in this project (`api/tasks.ts`) and stores tasks in Upstash Redis.
+
+## Endpoints
+
+All requests need `Authorization: Bearer <key>`. Only `GET`, `POST` and `OPTIONS` exist. There are no CORS headers, so only same-origin browser calls work; drift calls from Node and does not need them.
+
+`GET /api/tasks` returns every task, soft-deleted ones included, so devices learn about deletes:
+
+```json
+{ "tasks": [ ... ], "serverTime": "2026-06-01T12:00:00.000Z" }
+```
+
+`POST /api/tasks` takes the tasks one device changed and returns the full merged list in the same shape:
+
+```json
+{ "tasks": [ ... ] }
+```
+
+A task is `{ id (uuid), title (1 to 500 chars), category (school|emails|work|life), status (todo|pending|completed|cancelled), createdAt, updatedAt, deletedAt (ISO or null) }`. Unknown keys are rejected. A batch holds at most 1000 tasks and the body at most 1 MB. A task whose `updatedAt` is more than 5 minutes ahead of the server clock is skipped; its id comes back in `rejected` and the rest of the batch is merged. All the limits are in `api/_lib/config.ts`.
+
+Merge rule, per id: the incoming copy wins only if its `updatedAt` is strictly newer; on a tie the stored copy stays. Nothing is hard-deleted: `deletedAt` stays set until a strictly newer update sends `deletedAt: null`.
+
+Status codes: 200 ok, 204 OPTIONS, 400 invalid body, 401 bad or missing key, 405 other methods, 413 body too large, 503 sync not configured, 500 storage error.
+
+## Set up
+
+1. In the Vercel dashboard open the tend project, go to the Storage tab and add Upstash Redis. The integration injects `KV_REST_API_URL` and `KV_REST_API_TOKEN` (the `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` names also work).
+2. Generate one key per device:
+
+   ```
+   node -e "console.log(crypto.randomBytes(32).toString('hex'))"
+   ```
+
+3. In Project Settings, Environment Variables, set `DRIFT_SYNC_KEYS` to the keys separated by commas, for example `key-for-laptop,key-for-phone`. Redeploy so the function sees it.
+4. Put each device's key in that device's own config, never in the repo.
+
+If `DRIFT_SYNC_KEYS` is missing or empty, every request returns 503. The API is never open by default. To revoke a device, remove its key from the list and redeploy.
+
+Keys must never be committed. This repository is public: no keys, tokens or deployment URLs in code, docs, tests or commit messages.
+
+## Concurrency
+
+The merge runs as one Lua script inside Redis, so two simultaneous POSTs cannot lose each other's updates. Tasks live in one hash, `drift:tasks`, keyed by id.
+
+## Weekly summary (`/api/weekly`)
+
+tend uploads each week's habit summary here so the laptop can write a Monday reflection note without the phone being on. It is a second Vercel function (`api/weekly.ts`) on the same Redis, with the same keys, bearer auth, 503 rules and no CORS. Only `GET`, `PUT` and `OPTIONS` exist.
+
+`PUT /api/weekly` takes one week:
+
+```json
+{ "weekStart": "2026-06-01", "summary": "Week: 6/1/2026 - 6/7/2026 ...", "updatedAt": "2026-06-03T09:30:00.000Z" }
+```
+
+`weekStart` must be a real date that is a Monday (weeks run Monday to Sunday in the phone's local time), at most 14 days after the server's date. `summary` is 1 to 20480 bytes of text. `updatedAt` is ISO and must not be more than 5 minutes ahead of the server clock. Unknown keys are rejected and the body is at most 64 KB. The reply is `{ "weekStart", "updatedAt", "applied" }`: `updatedAt` is the one now stored for that week (null if the week was too old to keep) and `applied` says whether this copy won.
+
+Rule per week: last writer wins on `updatedAt`, strictly newer replaces, a tie keeps the stored copy. Only the newest 12 weeks are kept; older ones are removed in the same Redis call as the write.
+
+`GET /api/weekly?week=YYYY-MM-DD` returns that week's record `{ weekStart, summary, updatedAt }`. `GET /api/weekly` returns the record with the latest `weekStart`. Both return 404 when there is none; a `week` that is not a Monday date returns 400.
+
+Status codes: 200 ok, 204 OPTIONS, 400 invalid body or week, 401 bad or missing key, 404 no record, 405 other methods, 413 body too large, 503 sync not configured, 500 storage error.
+
+Storage: one hash, `drift:weekly`, keyed by `weekStart`. The write and the trim run as one Lua script, like the task merge.
+
+## Fetching last week on the laptop
+
+`scripts/fetch-weekly.mjs` needs only `node`. It reads `url` and `key` from `~/.drift/sync.json` (the same file drift uses; `DRIFT_SYNC_FILE` or `--key-file` points elsewhere, `--url` or `DRIFT_SYNC_URL` overrides the address), fetches last week's summary (or `--week YYYY-MM-DD`) and prints it as Markdown. It never prints the key. Exit codes: 0 ok, 1 usage or setup problem, 2 key rejected (401), 3 no summary for that week (404), 4 offline or server error.
+
+```
+node scripts/fetch-weekly.mjs > "weekly-input.md"
+```

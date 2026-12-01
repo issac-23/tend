@@ -1,10 +1,10 @@
 import { NavLink } from 'react-router-dom';
-import { Home, BarChart3, Sparkles, Layers, ListTodo, Settings as SettingsIcon } from 'lucide-react';
+import { Home, ListTodo, BarChart3, Sparkles, Layers, Settings as SettingsIcon } from 'lucide-react';
 import clsx from 'clsx';
 
 const items = [
   { to: '/', label: 'Today', icon: Home },
-  { to: '/tasks', label: 'Tasks', icon: ListTodo },
+  { to: '/todo', label: 'To-do', icon: ListTodo },
   { to: '/insights', label: 'Insights', icon: BarChart3 },
   { to: '/on-deck', label: 'On-deck', icon: Layers },
   { to: '/weekly', label: 'Weekly', icon: Sparkles },

@@ -4,12 +4,15 @@ import { Copy, Check, Sparkles } from 'lucide-react';
 import { db } from '../db';
 import { buildWeekSummary, buildClaudePrompt } from '../lib/ai';
 import { isSunday } from '../lib/dates';
+import { useWeeklySentAt } from '../lib/sync/weekly';
+import { format } from 'date-fns';
 
 export default function Weekly() {
   const habits = useLiveQuery(() => db.habits.filter((h) => !h.archivedAt && !h.onDeckAt).sortBy('order'));
   const entries = useLiveQuery(() => db.entries.toArray());
   const [copiedStats, setCopiedStats] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const sentAt = useWeeklySentAt();
 
   if (!habits || !entries) return null;
 
@@ -69,6 +72,12 @@ export default function Weekly() {
         {copiedStats ? <Check size={14} /> : <Copy size={14} />}
         {copiedStats ? 'Copied' : 'Copy raw stats only (for Obsidian)'}
       </button>
+
+      {sentAt !== null && (
+        <p className="text-[11px] text-muted text-center mt-4">
+          sent to your laptop for Monday's recap · {format(sentAt, 'EEE h:mm a')}
+        </p>
+      )}
     </div>
   );
 }

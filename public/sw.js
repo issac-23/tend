@@ -30,6 +30,8 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // The sync API must always hit the network: never cache it.
+  if (url.pathname.startsWith('/api/')) return;
 
   const isHTML = req.mode === 'navigate' || req.headers.get('accept')?.includes('text/html');
 
@@ -66,33 +68,16 @@ self.addEventListener('message', (e) => {
   if (e.data === 'skip-waiting') self.skipWaiting();
 });
 
-// Server-sent Web Push: works while the app is closed.
-self.addEventListener('push', (event) => {
-  let d = {};
-  try { d = event.data ? event.data.json() : {}; } catch { /* plain text */ }
-  event.waitUntil(
-    self.registration.showNotification(d.title || 'tend', {
-      body: d.body || '',
-      icon: '/icon-192.png',
-      badge: '/badge-96.png',
-      tag: d.tag || 'tend-push',
-      renotify: true,
-      data: { url: d.url || '/' },
-    })
-  );
-});
-
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil((async () => {
     const clientsArr = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const target = (event.notification.data && event.notification.data.url) || '/';
     const existing = clientsArr.find((c) => c.url.includes(self.location.origin));
     if (existing) {
       await existing.focus();
-      existing.navigate(target);
+      existing.navigate('/');
     } else {
-      await self.clients.openWindow(target);
+      await self.clients.openWindow('/');
     }
   })());
 });

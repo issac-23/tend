@@ -1,12 +1,22 @@
 import type { Habit, Entry } from '../db';
-import { lastNDays } from './dates';
+import { lastNDays, todayKey } from './dates';
 import { format, parseISO } from 'date-fns';
 
 const fmtShort = (s: string) => format(parseISO(s), 'EEE M/d');
 const fmtFull = (s: string) => format(parseISO(s), 'M/d/yyyy');
 
-export function buildWeekSummary(habits: Habit[], entries: Entry[]) {
-  const days = lastNDays(7);
+/**
+ * days defaults to the last 7 days ending today. Pass a Monday-to-Sunday week
+ * (see weekDays) to summarise a calendar week; days after `through` (default
+ * today) haven't happened yet, so they are not listed as missed.
+ */
+export function buildWeekSummary(
+  habits: Habit[],
+  entries: Entry[],
+  opts: { days?: string[]; through?: string } = {},
+) {
+  const days = opts.days ?? lastNDays(7);
+  const through = opts.through ?? todayKey();
   const start = days[0];
   const end = days[days.length - 1];
   const lines: string[] = [];
@@ -15,7 +25,7 @@ export function buildWeekSummary(habits: Habit[], entries: Entry[]) {
   for (const h of habits) {
     const hEntries = entries.filter((e) => e.habitId === h.id && days.includes(e.date));
     const metEntries = hEntries.filter((e) => e.value >= h.target).sort((a, b) => a.date.localeCompare(b.date));
-    const missedDays = days.filter((d) => !metEntries.find((e) => e.date === d));
+    const missedDays = days.filter((d) => d <= through && !metEntries.find((e) => e.date === d));
     const total = hEntries.reduce((s, e) => s + e.value, 0);
 
     lines.push(
