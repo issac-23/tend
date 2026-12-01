@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { MAX_BODY_BYTES } from './config.js'
 import { handleTasks, type ApiRequest, type ApiResponse, type HandlerDeps } from './handler.js'
 import { handleMcp, handleOauth, type McpDeps } from './mcp-handler.js'
+import { handlePush, handlePushSend, type PushDeps } from './push-handler.js'
 import { handleWeekly, type WeeklyHandlerDeps } from './weekly-handler.js'
 
 /** Reads the body up to MAX_BODY_BYTES; resolves null when it is larger. */
@@ -65,4 +66,14 @@ export function toMcpNodeHandler(deps: McpDeps) {
 /** Adapts handleOauth to a Vercel Node function (req, res). Register and token bodies are read too. */
 export function toOauthNodeHandler(deps: McpDeps) {
   return adapt((r) => handleOauth(r, deps), ['POST'])
+}
+
+/** Adapts handlePush to a Vercel Node function (req, res). */
+export function toPushNodeHandler(deps: PushDeps) {
+  return adapt((r) => handlePush(r, deps), ['POST', 'DELETE'])
+}
+
+/** Adapts handlePushSend to a Vercel Node function (req, res). */
+export function toPushSendNodeHandler(deps: PushDeps) {
+  return adapt((r) => handlePushSend(r, deps), ['POST'])
 }

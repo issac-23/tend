@@ -20,3 +20,17 @@ export const MAX_SUMMARY_BYTES = 20 * 1024
 export const MAX_WEEKLY_BODY_BYTES = 64 * 1024
 /** A weekStart further ahead of the server's date than this is rejected, so a bad clock can't evict real weeks. */
 export const MAX_WEEK_AHEAD_DAYS = 14
+
+/** Redis hash of Web Push subscriptions, keyed by endpoint URL. */
+export const PUSH_SUBS_HASH_KEY = 'drift:push-subs'
+/** Most subscriptions kept; one person has a few devices, so this only stops abuse. */
+export const MAX_PUSH_SUBS = 20
+/** Largest push subscription body in bytes. */
+export const MAX_PUSH_BODY_BYTES = 4 * 1024
+/** Local hours (0 to 23) a reminder may go out, unless REMIND_HOURS overrides. */
+export const DEFAULT_REMIND_HOURS = [9, 13, 18]
+export const DEFAULT_REMIND_TZ = 'America/New_York'
+/** A sent hour-slot is remembered this long so overlapping scheduler runs send once. */
+export const PUSH_SLOT_TTL_SEC = 2 * 60 * 60
+/** Most task titles quoted in a reminder. */
+export const PUSH_TITLES_SHOWN = 3
