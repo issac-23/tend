@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { MAX_BODY_BYTES } from './config.js'
 import { handleTasks, type ApiRequest, type ApiResponse, type HandlerDeps } from './handler.js'
+import { handleMcp, handleOauth, type McpDeps } from './mcp-handler.js'
 import { handleWeekly, type WeeklyHandlerDeps } from './weekly-handler.js'
 
 /** Reads the body up to MAX_BODY_BYTES; resolves null when it is larger. */
@@ -54,4 +55,14 @@ export function toNodeHandler(deps: HandlerDeps) {
 /** Adapts handleWeekly to a Vercel Node function (req, res). */
 export function toWeeklyNodeHandler(deps: WeeklyHandlerDeps) {
   return adapt((r) => handleWeekly(r, deps), ['PUT'])
+}
+
+/** Adapts handleMcp to a Vercel Node function (req, res). */
+export function toMcpNodeHandler(deps: McpDeps) {
+  return adapt((r) => handleMcp(r, deps), ['POST'])
+}
+
+/** Adapts handleOauth to a Vercel Node function (req, res). Register and token bodies are read too. */
+export function toOauthNodeHandler(deps: McpDeps) {
+  return adapt((r) => handleOauth(r, deps), ['POST'])
 }

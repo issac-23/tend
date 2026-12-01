@@ -54,3 +54,7 @@ The **To-do** tab shows the same list as the drift desktop app. It works offline
 ## Weekly recap upload
 
 While the app is open and a key is set, tend sends the current week's summary (Monday to Sunday, local time) to `/api/weekly`, and the previous week once on the first open of a new week. A scheduled job on your laptop can then run `node scripts/fetch-weekly.mjs` to pull last week's summary as Markdown. See `docs/sync-api.md`. The Weekly page shows a quiet line with the time of the last upload; nothing is sent without a key.
+
+## Add tasks from claude.ai
+
+A remote MCP connector at `/api/mcp` (OAuth-protected) lets Claude add and complete to-dos from the phone app. See `docs/mcp-connector.md`.
