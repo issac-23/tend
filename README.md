@@ -60,3 +60,7 @@ Setup (once):
 5. In tend: Settings, Task sync, paste the token, Save and sync, then Turn on server reminders. On iPhone, add tend to the home screen first.
 
 Test a push: `curl -X POST -H "Authorization: Bearer $TOKEN" "$URL/api/push-send?force=1"`.
+
+### Add tasks from claude.ai (phone included)
+
+`/api/mcp/<secret>` is a remote MCP connector with `add_task`, `list_tasks` and `set_task_status` (no delete). Set `DRIFT_MCP_SECRET` in Vercel to a random string of at least 24 characters (`openssl rand -hex 24`), redeploy, then in claude.ai go to Settings, Connectors, Add custom connector, and enter `https://<your-tend>/api/mcp/<secret>`. The URL is the only credential, so keep it private; to rotate it, change the env var and re-add the connector. Tasks added this way sync to drift within about a minute.
