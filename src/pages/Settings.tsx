@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Habit } from '../db';
 import { notifEnabled, setNotifEnabled, notifHour, setNotifHour, requestNotifPermission, registerPeriodicSync } from '../lib/notify';
 import { Download, Upload, Bell, ArchiveRestore, Trash2, RefreshCw } from 'lucide-react';
 import { getSyncKey, setSyncKey, clearSyncKey, maskKey } from '../lib/sync/key';
 import { testKey, type KeyTest } from '../lib/sync/client';
+import { disablePush, enablePush, getPushState, type PushResult, type PushState } from '../lib/push';
 import HabitReorderList from '../components/HabitReorderList';
 
 const TEST_COPY: Record<KeyTest | 'testing', string> = {
@@ -97,6 +98,59 @@ function DriftSync() {
           </button>
         </div>
       )}
+    </section>
+  );
+}
+
+const PUSH_COPY: Record<PushResult, string> = {
+  ok: 'On. Reminders arrive even when tend is closed.',
+  unsupported: "This browser can't receive them. On iPhone, add tend to the home screen first.",
+  denied: 'Notifications are blocked for tend. Allow them in the browser or phone settings.',
+  'no-key': 'Save a sync key first.',
+  'wrong-key': 'The server rejected this key.',
+  'not-configured': "The server isn't set up for reminders yet.",
+  offline: "Couldn't reach the server. Try again when you're online.",
+  error: 'Something went wrong. Try again in a minute.',
+};
+
+function ServerReminders() {
+  const [state, setState] = useState<PushState | 'checking'>('checking');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    getPushState().then(setState);
+  }, []);
+
+  async function toggle() {
+    setBusy(true);
+    setMsg('');
+    if (state === 'on') {
+      await disablePush(getSyncKey());
+    } else {
+      const r = await enablePush(getSyncKey());
+      setMsg(PUSH_COPY[r]);
+    }
+    setState(await getPushState());
+    setBusy(false);
+  }
+
+  return (
+    <section className="bg-surface rounded-2xl p-4 mb-4">
+      <div className="text-xs uppercase tracking-wider text-muted mb-2">To-do reminders</div>
+      <p className="text-[11px] text-muted mb-3 leading-relaxed">
+        A few times a day the server sends a notification listing your open to-dos, whether or not tend is open.
+      </p>
+      <button
+        onClick={toggle}
+        disabled={busy || state === 'checking' || state === 'unsupported' || state === 'blocked'}
+        className="px-4 py-2.5 rounded-xl bg-surface2 text-sm active:scale-95 transition-transform disabled:opacity-50"
+      >
+        {state === 'on' ? 'Turn off' : 'Turn on'}
+      </button>
+      {state === 'unsupported' && <p className="text-[11px] text-muted mt-2">{PUSH_COPY.unsupported}</p>}
+      {state === 'blocked' && <p className="text-[11px] text-red-400 mt-2">{PUSH_COPY.denied}</p>}
+      {msg && <p role="status" className={`text-[11px] mt-2 ${msg === PUSH_COPY.ok ? 'text-emerald-400' : 'text-red-400'}`}>{msg}</p>}
     </section>
   );
 }
@@ -224,6 +278,7 @@ export default function Settings() {
       </section>
 
       <DriftSync />
+      {getSyncKey() && <ServerReminders />}
 
       {archived && archived.length > 0 && (
         <section className="bg-surface rounded-2xl p-4 mb-4">

@@ -58,3 +58,7 @@ While the app is open and a key is set, tend sends the current week's summary (M
 ## Add tasks from claude.ai
 
 A remote MCP connector at `/api/mcp` (OAuth-protected) lets Claude add and complete to-dos from the phone app. See `docs/mcp-connector.md`.
+
+## To-do reminders while closed
+
+Optional server-sent Web Push for open to-dos. See `docs/push-reminders.md`.
