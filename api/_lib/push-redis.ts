@@ -1,5 +1,5 @@
 import { Redis } from '@upstash/redis'
-import webpush from 'web-push'
+import * as webpush from 'web-push'
 import { MAX_PUSH_SUBS, PUSH_SUBS_HASH_KEY } from './config.js'
 import { redisConfigFromEnv } from './redis-store.js'
 import { subscriptionSchema, type PushSender, type PushStore, type PushSubscriptionJson } from './push.js'
