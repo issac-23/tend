@@ -1,6 +1,7 @@
 import { handleTasks, type ApiResponse, type HandlerDeps } from './handler.js'
 import { MemoryTaskStore, type TaskStore } from './store.js'
 import type { Task } from './schema.js'
+import type { KV } from './oauth.js'
 
 export const NOW = Date.parse('2026-06-01T12:00:00.000Z')
 export const KEY_A = 'test-key-device-a'
@@ -49,3 +50,23 @@ export const post = (deps: HandlerDeps, tasks: unknown[], key = KEY_A) =>
   call(deps, 'POST', { key, body: { tasks } })
 
 export const tasksOf = (res: ApiResponse): Task[] => JSON.parse(res.body).tasks
+
+/** In-memory KV for the oauth and mcp tests; `m` exposes the backing map. */
+export function memKV(): KV & { m: Map<string, string> } {
+  const m = new Map<string, string>()
+  return {
+    m,
+    set: async (k, v) => void m.set(k, v),
+    get: async (k) => m.get(k) ?? null,
+    getdel: async (k) => {
+      const v = m.get(k) ?? null
+      m.delete(k)
+      return v
+    },
+    incr: async (k) => {
+      const n = Number(m.get(k) ?? 0) + 1
+      m.set(k, String(n))
+      return n
+    },
+  }
+}
