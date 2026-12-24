@@ -1,5 +1,5 @@
 import type { Entry, Habit } from '../db';
-import { dateKey, todayKey } from './dates';
+import { dateKey } from './dates';
 import { subDays, parseISO } from 'date-fns';
 
 export function entriesByDate(entries: Entry[]): Map<string, Entry> {
@@ -50,9 +50,4 @@ export function longestStreak(habit: Habit, entries: Entry[]): number {
     prev = e.date;
   }
   return longest;
-}
-
-export function todaysEntry(habit: Habit, entries: Entry[]): Entry | undefined {
-  const t = todayKey();
-  return entries.find((e) => e.habitId === habit.id && e.date === t);
 }

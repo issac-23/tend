@@ -62,7 +62,6 @@ export default function HabitDetail({ habit, onClose }: Props) {
             habit={habit}
             entries={entries}
             size="md"
-            range="ytd"
             onCellClick={(date) => setEditing(date)}
           />
         </section>

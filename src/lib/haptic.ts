@@ -4,32 +4,16 @@
 // Must be called synchronously from a user-gesture event handler — browsers
 // will ignore navigator.vibrate calls that come from inside async work.
 
-export function tap(ms = 35) {
+function vibrate(pattern: number | number[]) {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(ms);
+      navigator.vibrate(pattern);
     }
   } catch {
     // ignore
   }
 }
 
-export function success() {
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([15, 60, 30]);
-    }
-  } catch {
-    // ignore
-  }
-}
-
-export function undo() {
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([20, 40, 20]);
-    }
-  } catch {
-    // ignore
-  }
-}
+export const tap = (ms = 35) => vibrate(ms);
+export const success = () => vibrate([15, 60, 30]);
+export const undo = () => vibrate([20, 40, 20]);
