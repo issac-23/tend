@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { handlePush, handlePushSend, type PushDeps } from './push-handler.js'
 import { localSlot, MemoryPushStore, remindHours, type PushSubscriptionJson } from './push.js'
 import { MemoryTaskStore } from './store.js'
@@ -119,6 +119,17 @@ describe('reminders', () => {
     await nobody.tasks.merge([makeTask()])
     expect(JSON.parse((await send(nobody.deps)).body).why).toBe('no_subscriptions')
     expect(off.sent.length + none.sent.length + nobody.sent.length).toBe(0)
+  })
+
+  it('logs the error name and message, not the secret, when storage throws', async () => {
+    const { deps } = setup()
+    deps.getTasks = () => ({ getAll: async () => { throw new Error('redis down') } }) as never
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await send(deps)
+    expect(res.status).toBe(500)
+    expect(JSON.parse(res.body)).toEqual({ error: 'storage_error' })
+    expect(spy).toHaveBeenCalledWith('push storage_error', 'Error: redis down')
+    spy.mockRestore()
   })
 
   it('does not burn the hour when nothing was sent', async () => {
