@@ -10,18 +10,27 @@ import type { TaskStore } from './store.js'
  * interleaving any other command. Same rule as mergeTask: replace only when the
  * incoming updatedAt is strictly newer (fixed-width ISO strings compare
  * chronologically). Returns every stored value.
+ *
+ * Upstash bills every redis.call in a script, so a batch is one HMGET and one
+ * HSET. Ids must be unique (reduceBatch sees to it), and unpack holds
+ * MAX_BATCH id/value pairs well within Lua's stack limit.
  */
 export const MERGE_SCRIPT = `
 local key = KEYS[1]
-for i = 1, #ARGV do
-  local inc = cjson.decode(ARGV[i])
-  local cur = redis.call('HGET', key, inc.id)
-  local win = true
-  if cur then
-    local stored = cjson.decode(cur)
-    if not (inc.updatedAt > stored.updatedAt) then win = false end
+if #ARGV > 0 then
+  local ids, incoming, wins = {}, {}, {}
+  for i = 1, #ARGV do
+    incoming[i] = cjson.decode(ARGV[i])
+    ids[i] = incoming[i].id
   end
-  if win then redis.call('HSET', key, inc.id, ARGV[i]) end
+  local cur = redis.call('HMGET', key, unpack(ids))
+  for i, inc in ipairs(incoming) do
+    if not cur[i] or inc.updatedAt > cjson.decode(cur[i]).updatedAt then
+      wins[#wins + 1] = inc.id
+      wins[#wins + 1] = ARGV[i]
+    end
+  end
+  if #wins > 0 then redis.call('HSET', key, unpack(wins)) end
 end
 return redis.call('HVALS', key)
 `

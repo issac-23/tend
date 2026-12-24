@@ -318,7 +318,7 @@ describe('RedisTaskStore (fake client)', () => {
   })
 
   it('the script only replaces on a strictly newer updatedAt', () => {
-    expect(MERGE_SCRIPT).toContain('inc.updatedAt > stored.updatedAt')
+    expect(MERGE_SCRIPT).toContain('inc.updatedAt > cjson.decode(cur[i]).updatedAt')
     expect(MERGE_SCRIPT).not.toMatch(/HDEL|DEL /)
   })
 
