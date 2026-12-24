@@ -45,7 +45,9 @@ function run(args: string[]) {
   })
 }
 
-describe('scripts/fetch-weekly.mjs', () => {
+// Every case spawns a fresh `node scripts/fetch-weekly.mjs` (about 0.3s idle, several seconds when the
+// whole suite runs in parallel), so the default 5s timeout is not enough for the cases that spawn more than once.
+describe('scripts/fetch-weekly.mjs', { timeout: 30_000 }, () => {
   it('prints the week as Markdown', async () => {
     const r = await run(['--key-file', join(dir, 'good.json'), '--week', MON])
     expect(r.code).toBe(0)
@@ -55,10 +57,12 @@ describe('scripts/fetch-weekly.mjs', () => {
   })
 
   it('exits 3 on 404 (this is also what last week gives when nothing is stored for it)', async () => {
-    const r = await run(['--key-file', join(dir, 'good.json'), '--week', '2026-05-25'])
+    const [r, dflt] = await Promise.all([
+      run(['--key-file', join(dir, 'good.json'), '--week', '2026-05-25']),
+      run(['--key-file', join(dir, 'good.json')]),
+    ])
     expect(r.code).toBe(3)
     expect(r.err).toContain('no summary stored')
-    const dflt = await run(['--key-file', join(dir, 'good.json')])
     expect(dflt.code).toBe(3)
   })
 
@@ -76,10 +80,13 @@ describe('scripts/fetch-weekly.mjs', () => {
   })
 
   it('exits 1 for setup and usage problems', async () => {
-    expect((await run(['--key-file', join(dir, 'nokey.json')])).code).toBe(1)
-    expect((await run(['--key-file', join(dir, 'missing.json')])).code).toBe(1)
-    expect((await run(['--key-file', join(dir, 'good.json'), '--week', 'soon'])).code).toBe(1)
-    expect((await run(['--bogus'])).code).toBe(1)
+    const runs = await Promise.all([
+      run(['--key-file', join(dir, 'nokey.json')]),
+      run(['--key-file', join(dir, 'missing.json')]),
+      run(['--key-file', join(dir, 'good.json'), '--week', 'soon']),
+      run(['--bogus']),
+    ])
+    expect(runs.map((r) => r.code)).toEqual([1, 1, 1, 1])
   })
 
   it('takes the url from --url over the file', async () => {
