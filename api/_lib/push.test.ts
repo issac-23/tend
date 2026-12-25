@@ -104,6 +104,34 @@ describe('reminders', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('reads the task list only until the reminder of the hour is out', async () => {
+    const { deps, tasks, subs } = setup()
+    await subs.add(sub())
+    await tasks.merge([makeTask()])
+    let reads = 0
+    const getAll = tasks.getAll.bind(tasks)
+    tasks.getAll = () => (reads++, getAll())
+    for (let run = 0; run < 4; run++) await send(deps) // the scheduler's four runs in one hour
+    expect(reads).toBe(1)
+  })
+
+  it('does not let a slow push service hold up the other devices', async () => {
+    let release = () => {}
+    const slow = new Promise<void>((resolve) => (release = resolve))
+    const done: string[] = []
+    const { deps, tasks, subs } = setup({
+      send: () => async (s) => {
+        if (s.endpoint.endsWith('/1')) await slow
+        done.push(s.endpoint.slice(-1))
+        if (done.length === 2) release()
+      },
+    })
+    for (const n of [1, 2, 3]) await subs.add(sub(n))
+    await tasks.merge([makeTask()])
+    expect(JSON.parse((await send(deps)).body).sent).toBe(3)
+    expect(done).toEqual(['2', '3', '1'])
+  })
+
   it('stays quiet outside reminder hours, with nothing open, or with no devices', async () => {
     const off = setup({ now: NOW })
     await off.subs.add(sub())

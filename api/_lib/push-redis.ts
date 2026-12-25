@@ -36,6 +36,9 @@ export function createRedisPushStoreFromEnv(env: Env): PushStore | null {
     async claimSlot(slot, ttlSec) {
       return (await redis.set(`drift:push-sent:${slot}`, '1', { nx: true, ex: ttlSec })) === 'OK'
     },
+    async isClaimed(slot) {
+      return (await redis.exists(`drift:push-sent:${slot}`)) === 1
+    },
   }
 }
 
