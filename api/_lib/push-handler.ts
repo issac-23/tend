@@ -60,7 +60,8 @@ export async function handlePush(req: ApiRequest, deps: PushDeps): Promise<ApiRe
     if (typeof endpoint !== 'string') return json(400, { error: 'endpoint_required' })
     await subs.remove(endpoint)
     return json(200, { ok: true })
-  } catch {
+  } catch (e) {
+    console.error('push storage_error', e instanceof Error ? `${e.name}: ${e.message}` : 'non-error thrown')
     return json(500, { error: 'storage_error' })
   }
 }
@@ -84,7 +85,8 @@ export async function handlePushSend(req: ApiRequest, deps: PushDeps): Promise<A
   try {
     const result = await runReminders({ env: deps.env, tasks, subs, send, now: deps.now }, queryOf(req).get('force') === '1')
     return json(200, result)
-  } catch {
+  } catch (e) {
+    console.error('push storage_error', e instanceof Error ? `${e.name}: ${e.message}` : 'non-error thrown')
     return json(500, { error: 'storage_error' })
   }
 }
