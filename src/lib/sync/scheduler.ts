@@ -1,5 +1,5 @@
 import type { TendDB } from '../../db';
-import { DEBOUNCE_MS, INTERVAL_MS } from './config';
+import { DEBOUNCE_MS, FULL_SYNC_MS, INTERVAL_MS } from './config';
 import { onLocalChange } from './events';
 import { getSyncKey, onSyncKeyChange } from './key';
 import { createRunner } from './runner';
@@ -13,6 +13,7 @@ import { syncOnce, type SyncCursor } from './sync';
 export function startSync(db: TendDB): () => void {
   // shortcut: in memory, so every app open pulls the whole list once; save it when lists get long.
   let cursor: SyncCursor = { since: 0 };
+  let cursorFrom = Date.now();
 
   const runner = createRunner(async () => {
     const key = getSyncKey();
@@ -25,6 +26,10 @@ export function startSync(db: TendDB): () => void {
       return;
     }
     setStatus({ syncing: true });
+    if (Date.now() - cursorFrom > FULL_SYNC_MS) {
+      cursor = { since: 0 };
+      cursorFrom = Date.now();
+    }
     const out = await syncOnce(db, { key, cursor });
     setStatus(
       out.status === 'ok'
