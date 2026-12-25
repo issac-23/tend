@@ -4,13 +4,16 @@ import { onLocalChange } from './events';
 import { getSyncKey, onSyncKeyChange } from './key';
 import { createRunner } from './runner';
 import { setStatus } from './status';
-import { syncOnce } from './sync';
+import { syncOnce, type SyncCursor } from './sync';
 
 /**
  * Starts syncing: on open, on `online`, when the tab becomes visible, after
  * local changes (debounced) and every INTERVAL_MS while visible. Returns a stop function.
  */
 export function startSync(db: TendDB): () => void {
+  // shortcut: in memory, so every app open pulls the whole list once; save it when lists get long.
+  let cursor: SyncCursor = { since: 0 };
+
   const runner = createRunner(async () => {
     const key = getSyncKey();
     if (!key) {
@@ -22,7 +25,7 @@ export function startSync(db: TendDB): () => void {
       return;
     }
     setStatus({ syncing: true });
-    const out = await syncOnce(db, { key });
+    const out = await syncOnce(db, { key, cursor });
     setStatus(
       out.status === 'ok'
         ? { syncing: false, last: 'ok', lastSyncAt: Date.now() }
@@ -44,7 +47,10 @@ export function startSync(db: TendDB): () => void {
   }, INTERVAL_MS);
 
   const offChange = onLocalChange(onChange);
-  const offKey = onSyncKeyChange(trigger);
+  const offKey = onSyncKeyChange(() => {
+    cursor = { since: 0 };
+    trigger();
+  });
   window.addEventListener('online', trigger);
   document.addEventListener('visibilitychange', onVisible);
   trigger();
