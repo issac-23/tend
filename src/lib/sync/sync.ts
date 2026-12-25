@@ -73,10 +73,17 @@ export async function applyReply(
   const serverMs = reply.serverTime ? Date.parse(reply.serverTime) : NaN;
 
   await db.transaction('rw', db.todos, async () => {
-    for (const r of reply.tasks) {
-      const local = await db.todos.get(r.id);
-      if (!local || r.updatedAt > local.updatedAt) await db.todos.put({ ...r, dirty: 0 });
-    }
+    // One bulk read and one bulk write: a lookup per row took about 0.1 ms each on every tick.
+    // Reading the whole table is about four times cheaper per row than looking ids up,
+    // but count() is slow on a long table, so a short reply skips it.
+    const wholeTable = remote.size > 20 && remote.size * 4 > (await db.todos.count());
+    const rows = wholeTable ? await db.todos.toArray() : await db.todos.bulkGet([...remote.keys()]);
+    const stamps = new Map(rows.map((r) => [r?.id, r?.updatedAt]));
+    const newer = [...remote.values()].filter((r) => {
+      const stamp = stamps.get(r.id);
+      return !stamp || r.updatedAt > stamp;
+    });
+    if (newer.length > 0) await db.todos.bulkPut(newer.map((r) => ({ ...r, dirty: 0 })));
 
     for (const [id, sentStamp] of sent) {
       const local = await db.todos.get(id);

@@ -52,6 +52,18 @@ describe('applyReply merge rules', () => {
     expect(await db.todos.get('z')).toMatchObject({ id: 'z', dirty: 0 });
   });
 
+  for (const length of [3, 30]) {
+    it(`merges a ${length}-task reply into a 30-row table by the same rules`, async () => {
+      await db.todos.bulkPut(Array.from({ length: 30 }, (_, i) => row(`r${i}`, { title: 'mine', dirty: 1 })));
+      const tasks = Array.from({ length }, (_, i) => task(`r${i}`, { title: 'tie' }));
+      tasks[1] = task('r1', { title: 'new', updatedAt: iso(T0 + 1) });
+      await applyReply(db, new Map(), { tasks: [...tasks, task('z')], rejected: [] });
+      expect(await db.todos.get('r1')).toMatchObject({ title: 'new', dirty: 0 });
+      expect(await db.todos.get('r2')).toMatchObject({ title: 'mine', dirty: 1 });
+      expect(await db.todos.count()).toBe(31);
+    });
+  }
+
   it('takes a remote delete only if newer, and a newer undelete', async () => {
     await db.todos.put(row('a'));
     await applyReply(db, new Map(), { tasks: [task('a', { updatedAt: iso(T0 + 1), deletedAt: iso(T0 + 1) })], rejected: [] });
