@@ -16,6 +16,8 @@ export const WEEKLY_KEEP_SENT = 4;
 export const REQUEST_TIMEOUT_MS = 10_000;
 /** How often to sync while the tab is visible. */
 export const INTERVAL_MS = 30_000;
+/** Pull the whole list again this often, in case a change reached the server without a revision. */
+export const FULL_SYNC_MS = 24 * 60 * 60 * 1000;
 /** Wait after a local change before syncing, so a burst of edits is one request. */
 export const DEBOUNCE_MS = 1500;
 /** Most tasks the API takes in one POST (api/_lib/config.ts MAX_BATCH). */

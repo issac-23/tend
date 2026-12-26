@@ -18,6 +18,14 @@ All requests need `Authorization: Bearer <key>`. Only `GET`, `POST` and `OPTIONS
 { "tasks": [ ... ] }
 ```
 
+`POST /api/tasks?since=<rev>` returns only what changed after revision `rev` (use 0 the first time), at most 1000 changed tasks at a time, plus the stored copy of every task you sent or had rejected:
+
+```json
+{ "tasks": [ ... ], "rejected": [], "rev": 1780315200042, "more": false, "serverTime": "..." }
+```
+
+Send `rev` back as the next `since`, but only after saving the tasks. When `more` is true, ask again straight away. Without `since` (or from a server that has no revisions, which leaves out `rev`) the reply is the full list. A client must treat this reply as changes to fold in, not as the whole list.
+
 A task is `{ id (uuid), title (1 to 500 chars), category (school|emails|work|life), status (todo|pending|completed|cancelled), createdAt, updatedAt, deletedAt (ISO or null) }`. Unknown keys are rejected. A batch holds at most 1000 tasks and the body at most 1 MB. A task whose `updatedAt` is more than 5 minutes ahead of the server clock is skipped; its id comes back in `rejected` and the rest of the batch is merged. All the limits are in `api/_lib/config.ts`.
 
 Merge rule, per id: the incoming copy wins only if its `updatedAt` is strictly newer; on a tie the stored copy stays. Nothing is hard-deleted: `deletedAt` stays set until a strictly newer update sends `deletedAt: null`.
@@ -42,7 +50,7 @@ Keys must never be committed. This repository is public: no keys, tokens or depl
 
 ## Concurrency
 
-The merge runs as one Lua script inside Redis, so two simultaneous POSTs cannot lose each other's updates. Tasks live in one hash, `drift:tasks`, keyed by id.
+The merge runs as one Lua script inside Redis, so two simultaneous POSTs cannot lose each other's updates. Tasks live in one hash, `drift:tasks`, keyed by id. `drift:tasks:index` (a sorted set, task id scored by revision) and `drift:tasks:rev` (a counter) say what changed since a revision; both are rebuilt from the hash when missing.
 
 ## Weekly summary (`/api/weekly`)
 

@@ -316,3 +316,60 @@ describe('two devices against a fake API', () => {
     expect(await phone.todos.where('dirty').equals(1).count()).toBe(1);
   });
 });
+
+describe('delta sync', () => {
+  const setup = (count = 0) => {
+    const api = new FakeApi();
+    const phone = newDb();
+    for (let i = 0; i < count; i++) api.merge(task(`t${i}`));
+    const cursor = { since: 0 };
+    return { api, phone, cursor, sync: () => syncOnce(phone, { key: KEY, fetchFn: api.fetch, cursor }) };
+  };
+
+  it('asks only for what changed after the first pull', async () => {
+    const { api, phone, cursor, sync } = setup(3);
+    await sync();
+    expect(cursor.since).toBe(3);
+    api.merge(task('t1', { title: 'edited elsewhere', updatedAt: iso(T0 + 1) }));
+    await sync();
+    await sync();
+    expect(api.sinces).toEqual(['0', '3', '4']);
+    expect((await phone.todos.get('t1'))!.title).toBe('edited elsewhere');
+    expect(await phone.todos.count()).toBe(3);
+  });
+
+  it('pulls every page, and resumes after a connection dropped between pages', async () => {
+    const { api, phone, cursor, sync } = setup(25);
+    api.pageSize = 2; // 13 pages, more than MAX_ROUNDS
+    let calls = 0;
+    const flaky: typeof fetch = (...a) => (++calls === 4 ? Promise.reject(new TypeError('dropped')) : api.fetch(...a));
+    expect((await syncOnce(phone, { key: KEY, fetchFn: flaky, cursor })).status).toBe('offline');
+    expect(await phone.todos.count()).toBe(6);
+    expect((await sync()).status).toBe('ok');
+    expect(await phone.todos.count()).toBe(25);
+    expect(api.sinces[3]).toBe('6'); // not from the start
+  });
+
+  it('clears a dirty row when the reply to its first push was lost', async () => {
+    const { api, phone, cursor, sync } = setup(1);
+    await sync();
+    const t = (await addTodo(phone, 'x', 'work'))!;
+    const lost: typeof fetch = async (...a) => {
+      await api.fetch(...a);
+      throw new TypeError('dropped');
+    };
+    expect((await syncOnce(phone, { key: KEY, fetchFn: lost, cursor })).status).toBe('offline');
+    expect((await phone.todos.get(t.id))!.dirty).toBe(1);
+    await sync();
+    expect((await phone.todos.get(t.id))!.dirty).toBe(0);
+    expect(api.tasks.size).toBe(2);
+  });
+
+  it('works against a server without revisions', async () => {
+    const { api, phone, cursor, sync } = setup(3);
+    api.hasRevs = false;
+    expect((await sync()).status).toBe('ok');
+    expect(cursor.since).toBe(0);
+    expect(await phone.todos.count()).toBe(3);
+  });
+});

@@ -9,6 +9,12 @@ export const MAX_TITLE_LENGTH = 500
 export const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000
 /** Redis hash holding every task, keyed by task id. */
 export const TASKS_HASH_KEY = 'drift:tasks'
+/** Redis sorted set: task id scored by the revision that last changed it. */
+export const TASKS_INDEX_KEY = 'drift:tasks:index'
+/** Redis counter: the newest revision. */
+export const TASKS_REV_KEY = 'drift:tasks:rev'
+/** Most changed tasks in one `?since=` reply; the client asks again for the rest. About 250 KB. */
+export const TASKS_PAGE_SIZE = 1000
 
 /** Redis hash holding one weekly summary per week, keyed by the Monday (YYYY-MM-DD). */
 export const WEEKLY_HASH_KEY = 'drift:weekly'

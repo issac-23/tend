@@ -5,9 +5,13 @@ import { MAX_BATCH, MAX_ROUNDS } from './config';
 import { nextStamp } from '../todos';
 
 // Offline-first sync. Each cycle POSTs only the dirty rows (an empty list is
-// fine and doubles as a pull): the reply is always the full merged list, so one
-// request both pushes and pulls. The list is small, but sending everything
-// would re-send rows the server already has on every 30 s tick.
+// fine and doubles as a pull): the reply holds what changed since the cursor plus
+// the server's copy of every row sent, so one request both pushes and pulls. Long
+// lists arrive in pages, and the cursor moves after each page is saved, so a
+// dropped connection resumes where it stopped.
+
+/** The server revision this device has seen; 0 asks for everything. */
+export type SyncCursor = { since: number };
 
 export type SyncOutcome =
   | { status: 'ok'; pushed: number; rejected: string[] }
@@ -105,22 +109,27 @@ export async function applyReply(
 
 export async function syncOnce(
   db: TendDB,
-  opts: { key: string; fetchFn?: FetchFn; now?: () => Date },
+  opts: { key: string; fetchFn?: FetchFn; now?: () => Date; cursor?: SyncCursor },
 ): Promise<SyncOutcome> {
   if (!opts.key) return { status: 'no-key' };
   const now = opts.now ?? (() => new Date());
+  const cursor = opts.cursor ?? { since: 0 };
   let pushed = 0;
   const rejectedAll: string[] = [];
 
-  for (let round = 0; round < MAX_ROUNDS; round++) {
-    const dirty = await db.todos.where('dirty').equals(1).limit(MAX_BATCH).toArray();
+  let pushRounds = 0;
+  let push = true;
+
+  for (;;) {
+    // Rounds that only fetch the next page send nothing.
+    const dirty: Todo[] = push ? await db.todos.where('dirty').equals(1).limit(MAX_BATCH).toArray() : [];
     const sent = new Map(dirty.map((r) => [r.id, r.updatedAt]));
-    const reply = await call('POST', opts.key, { tasks: dirty.map(strip) }, opts.fetchFn);
+    const reply = await call('POST', opts.key, { tasks: dirty.map(strip) }, opts.fetchFn, cursor.since);
     if (reply.kind === 'unauthorized') return { status: 'unauthorized' };
     if (reply.kind === 'offline') return { status: 'offline' };
     if (reply.kind === 'error') return { status: 'error' };
 
-    const data = reply.data as { tasks?: unknown; rejected?: unknown; serverTime?: unknown } | null;
+    const data = reply.data as { tasks?: unknown; rejected?: unknown; serverTime?: unknown; rev?: unknown; more?: unknown } | null;
     if (!data || !Array.isArray(data.tasks)) return { status: 'error' };
     const rejected = Array.isArray(data.rejected)
       ? data.rejected.filter((x): x is string => typeof x === 'string')
@@ -138,8 +147,13 @@ export async function syncOnce(
     pushed += dirty.length;
     rejectedAll.push(...rejected);
 
-    // Go round again only if a full batch left more rows waiting and some were accepted.
-    if (dirty.length < MAX_BATCH || rejected.length >= dirty.length) break;
+    // Only once the page is saved. A server without revisions sends the full list and no `rev`.
+    const before = cursor.since;
+    if (typeof data.rev === 'number') cursor.since = data.rev;
+
+    // Push again only if a full batch left more rows waiting and some were accepted.
+    push = dirty.length === MAX_BATCH && rejected.length < dirty.length && ++pushRounds < MAX_ROUNDS;
+    if (!push && !(data.more === true && cursor.since > before)) break;
   }
   return { status: 'ok', pushed, rejected: rejectedAll };
 }
