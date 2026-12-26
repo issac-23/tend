@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createServer, type Server } from 'node:http'
+import { createServer, request, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MAX_BODY_BYTES } from './config.js'
@@ -37,11 +37,22 @@ describe('node adapter', () => {
   })
 
   it('returns 413 for an oversized body', async () => {
-    const res = await fetch(base, {
-      method: 'POST',
-      headers: { ...auth, 'Content-Type': 'application/json' },
-      body: 'x'.repeat(MAX_BODY_BYTES + 10),
+    // Declare an oversized Content-Length but send no body. Sending the megabyte with fetch races the
+    // server's early 413 + close: the unread bytes make the OS reset the socket, and the client can
+    // see ECONNRESET before it reads the response.
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request(
+        base,
+        { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', 'Content-Length': MAX_BODY_BYTES + 10 } },
+        (res) => {
+          res.resume()
+          resolve(res.statusCode ?? 0)
+          req.destroy()
+        },
+      )
+      req.on('error', reject)
+      req.flushHeaders()
     })
-    expect(res.status).toBe(413)
+    expect(status).toBe(413)
   })
 })

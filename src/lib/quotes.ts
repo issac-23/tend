@@ -172,5 +172,3 @@ export function quoteForToday(now: Date = new Date()) {
   const seed = (now.getFullYear() * 367 + dayOfYear(now)) % QUOTES.length;
   return QUOTES[seed];
 }
-
-export const QUOTE_COUNT = QUOTES.length;

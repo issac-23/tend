@@ -4,27 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { handleMcp, handleOauth, type McpDeps } from './mcp-handler.js'
 import { handleRpc } from './mcp.js'
 import { MemoryTaskStore } from './store.js'
-import type { KV } from './oauth.js'
 import type { ApiRequest } from './handler.js'
-import { NOW, makeTask } from './helpers.test-util.js'
-
-function memKV(): KV {
-  const m = new Map<string, string>()
-  return {
-    set: async (k, v) => void m.set(k, v),
-    get: async (k) => m.get(k) ?? null,
-    getdel: async (k) => {
-      const v = m.get(k) ?? null
-      m.delete(k)
-      return v
-    },
-    incr: async (k) => {
-      const n = Number(m.get(k) ?? 0) + 1
-      m.set(k, String(n))
-      return n
-    },
-  }
-}
+import { NOW, makeTask, memKV } from './helpers.test-util.js'
 
 const PASS = 'correct horse battery'
 const CB = 'https://claude.ai/api/mcp/auth_callback'

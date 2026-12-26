@@ -4,16 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   allowedRedirect, createCode, getClient, passphraseAttempt, pkceMatches, registerClient, tokenRequest, verifyAccess, type KV,
 } from './oauth.js'
-function memKV(): KV & { m: Map<string, string> } {
-  const m = new Map<string, string>()
-  return {
-    m,
-    set: async (k, v) => void m.set(k, v),
-    get: async (k) => m.get(k) ?? null,
-    getdel: async (k) => { const v = m.get(k) ?? null; m.delete(k); return v; },
-    incr: async (k) => { const n = Number(m.get(k) ?? 0) + 1; m.set(k, String(n)); return n; },
-  }
-}
+import { memKV } from './helpers.test-util.js'
 
 const CB = 'https://claude.ai/api/mcp/auth_callback'
 const verifier = 'a'.repeat(50)

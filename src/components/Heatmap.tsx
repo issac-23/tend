@@ -1,5 +1,5 @@
 import type { Habit, Entry } from '../db';
-import { yearGridDays, yearToDateGridDays, todayKey } from '../lib/dates';
+import { yearToDateGridDays, todayKey } from '../lib/dates';
 import { format, parseISO } from 'date-fns';
 import clsx from 'clsx';
 
@@ -8,25 +8,15 @@ type Props = {
   entries: Entry[];
   onCellClick?: (date: string) => void;
   size?: 'sm' | 'md';
-  range?: 'ytd' | 'rolling'; // default 'ytd' = Jan 1 through this week
-  weeks?: number; // only when range = 'rolling'
 };
 
 const DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']; // Sun..Sat
 
-export default function Heatmap({ habit, entries, onCellClick, size = 'sm', range = 'ytd', weeks }: Props) {
+export default function Heatmap({ habit, entries, onCellClick, size = 'sm' }: Props) {
   const today = todayKey();
   const byDate = new Map(entries.map((e) => [e.date, e]));
 
-  let allDays: string[];
-  if (range === 'ytd') {
-    allDays = yearToDateGridDays();
-  } else {
-    allDays = yearGridDays();
-    const totalCols = 53;
-    const visibleWeeks = Math.min(weeks ?? totalCols, totalCols);
-    allDays = allDays.slice((totalCols - visibleWeeks) * 7);
-  }
+  const allDays = yearToDateGridDays();
 
   const cols: string[][] = [];
   for (let c = 0; c < allDays.length / 7; c++) {

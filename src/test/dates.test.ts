@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { parseISO } from 'date-fns';
-import { todayKey, lastNDays, yearGridDays, isSunday, isToday } from '../lib/dates';
+import { todayKey, lastNDays, isSunday, isToday } from '../lib/dates';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -20,23 +19,6 @@ describe('lastNDays', () => {
     expect(days).toHaveLength(7);
     expect(days[6]).toBe('2026-05-13');
     expect(days[0]).toBe('2026-05-07');
-  });
-});
-
-describe('yearGridDays', () => {
-  it('returns exactly 53 weeks worth of days (371)', () => {
-    const days = yearGridDays();
-    expect(days).toHaveLength(53 * 7);
-  });
-
-  it('ends on a Saturday >= today', () => {
-    const days = yearGridDays();
-    const last = parseISO(days[days.length - 1]); // local-tz parse
-    expect(last.getDay()).toBe(6); // Sat
-  });
-
-  it('includes today', () => {
-    expect(yearGridDays().includes('2026-05-13')).toBe(true);
   });
 });
 

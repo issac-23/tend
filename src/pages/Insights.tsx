@@ -63,7 +63,7 @@ export default function Insights() {
                     <ChevronRight size={14} className="text-muted" />
                   </div>
                 </div>
-                <Heatmap habit={h} entries={hEntries} range="ytd" />
+                <Heatmap habit={h} entries={hEntries} />
               </button>
             );
           })}
