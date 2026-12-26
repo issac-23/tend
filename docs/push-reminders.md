@@ -6,7 +6,7 @@ The To-do tab can send real Web Push notifications, so a reminder reaches your p
 
 - `GET /api/push` returns `{ "key": <public VAPID key or null> }`. No auth: the key is public by design.
 - `POST /api/push` with `{ "subscription": <PushSubscription JSON> }` stores this device. `DELETE /api/push` with `{ "endpoint" }` removes it. Both need a device key (`Authorization: Bearer`), the same keys as `/api/tasks`. At most 20 subscriptions, https endpoints only.
-- `POST /api/push-send` runs the reminder check. Device key required. `?force=1` skips the hour check and the once-per-hour limit, for testing. Responses: `{ sent, open }` or `{ sent: 0, open, why }` where `why` is `not_a_reminder_hour`, `already_sent`, `no_open_tasks` or `no_subscriptions`. 503 when VAPID keys are missing.
+- `POST /api/push-send` runs the reminder check. Device key required. `?force=1` skips the hour check and the once-per-hour limit, for testing. Responses: `{ sent, open }` or `{ sent: 0, open, why }` where `why` is `not_a_reminder_hour`, `already_sent`, `no_open_tasks` or `no_subscriptions`; `open` is always 0 for the first two, which don't read the task list. 503 when VAPID keys are missing.
 
 Dead subscriptions (the push service answers 404 or 410) are removed on the next send.
 

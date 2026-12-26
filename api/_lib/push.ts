@@ -22,6 +22,7 @@ export interface PushStore {
   remove(endpoint: string): Promise<void>
   /** True for exactly one caller per slot, so two overlapping runs can't both send. */
   claimSlot(slot: string, ttlSec: number): Promise<boolean>
+  isClaimed(slot: string): Promise<boolean>
 }
 
 export class MemoryPushStore implements PushStore {
@@ -42,6 +43,9 @@ export class MemoryPushStore implements PushStore {
     if (this.slots.has(slot)) return false
     this.slots.add(slot)
     return true
+  }
+  async isClaimed(slot: string) {
+    return this.slots.has(slot)
   }
 }
 
@@ -96,6 +100,9 @@ export async function runReminders(deps: ReminderDeps, force: boolean): Promise<
   const { hour, slot } = localSlot(deps.now(), deps.env.REMIND_TZ || DEFAULT_REMIND_TZ)
   if (!force && !remindHours(deps.env).includes(hour)) return { sent: 0, open: 0, why: 'not_a_reminder_hour' }
 
+  // Most runs in a reminder hour come after the one that sent, so ask before reading every task.
+  if (!force && (await deps.subs.isClaimed(slot))) return { sent: 0, open: 0, why: 'already_sent' }
+
   const open = (await deps.tasks.getAll()).filter(
     (t) => t.deletedAt === null && (t.status === 'todo' || t.status === 'pending'),
   )
@@ -118,14 +125,17 @@ export async function runReminders(deps: ReminderDeps, force: boolean): Promise<
   })
 
   let sent = 0
-  for (const sub of subs) {
-    try {
-      await deps.send(sub, payload)
-      sent++
-    } catch (err) {
-      const code = (err as { statusCode?: number }).statusCode
-      if (code === 404 || code === 410) await deps.subs.remove(sub.endpoint)
-    }
-  }
+  // All at once, so one slow push service doesn't hold up the other devices.
+  await Promise.all(
+    subs.map(async (sub) => {
+      try {
+        await deps.send(sub, payload)
+        sent++
+      } catch (err) {
+        const code = (err as { statusCode?: number }).statusCode
+        if (code === 404 || code === 410) await deps.subs.remove(sub.endpoint)
+      }
+    }),
+  )
   return { sent, open: open.length }
 }
