@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { MAX_BATCH, MAX_BODY_BYTES, MAX_FUTURE_SKEW_MS, MAX_TITLE_LENGTH, TASKS_HASH_KEY } from './config.js'
+import { MAX_BATCH, MAX_BODY_BYTES, MAX_FUTURE_SKEW_MS, MAX_TITLE_LENGTH, TASKS_HASH_KEY, TASKS_INDEX_KEY, TASKS_PAGE_SIZE, TASKS_REV_KEY } from './config.js'
+import { handleTasks, type HandlerDeps } from './handler.js'
 import { MemoryTaskStore } from './store.js'
 import { MERGE_SCRIPT, RedisTaskStore, redisConfigFromEnv, type RedisLike } from './redis-store.js'
 import { KEY_A, KEY_B, call, iso, makeDeps, makeTask, post, tasksOf } from './helpers.test-util.js'
@@ -266,6 +267,75 @@ describe('two devices with offline edits', () => {
   })
 })
 
+describe('?since=', () => {
+  type Reply = { tasks: { id: string; title: string }[]; rev: number; more: boolean; rejected: string[] }
+  const since = async (deps: HandlerDeps, rev: number | string, tasks: unknown[] = []): Promise<Reply> => {
+    const res = await handleTasks(
+      { method: 'POST', url: `/api/tasks?since=${rev}`, headers: { authorization: `Bearer ${KEY_A}` }, body: JSON.stringify({ tasks }) },
+      deps,
+    )
+    expect(res.status).toBe(200)
+    return JSON.parse(res.body)
+  }
+
+  it('returns everything for 0, then only later changes, including those of clients that send no since', async () => {
+    const deps = makeDeps()
+    const [a, b] = [makeTask(), makeTask()]
+    await post(deps, [a, b])
+    const first = await since(deps, 0)
+    expect(first.tasks).toHaveLength(2)
+    expect((await since(deps, first.rev)).tasks).toEqual([])
+    await post(deps, [{ ...b, title: 'edited', updatedAt: iso(-1000) }], KEY_B)
+    const next = await since(deps, first.rev)
+    expect(next.tasks.map((t) => t.title)).toEqual(['edited'])
+    expect(next.rev).toBeGreaterThan(first.rev)
+  })
+
+  it('sees an edit made offline long ago, whatever its stamp', async () => {
+    const deps = makeDeps()
+    await post(deps, [makeTask()])
+    const { rev } = await since(deps, 0)
+    const late = makeTask({ updatedAt: iso(-86_400_000) })
+    await post(deps, [late], KEY_B)
+    expect((await since(deps, rev)).tasks.map((t) => t.id)).toEqual([late.id])
+  })
+
+  it('always returns the stored copy of posted and rejected tasks', async () => {
+    const deps = makeDeps()
+    const [tie, loser, ahead] = [makeTask(), makeTask(), makeTask()]
+    await post(deps, [tie, loser, ahead])
+    const { rev } = await since(deps, 0)
+    const reply = await since(deps, rev, [
+      { ...tie, title: 'tie' },
+      { ...loser, title: 'older', updatedAt: iso(-90_000) },
+      { ...ahead, title: 'ahead', updatedAt: iso(MAX_FUTURE_SKEW_MS + 1000) },
+    ])
+    expect(reply.rejected).toEqual([ahead.id])
+    expect(reply.tasks.map((t) => [t.id, t.title])).toEqual([tie, loser, ahead].map((t) => [t.id, 'a task']))
+    expect(reply.rev).toBe(rev)
+  })
+
+  it('pages a long list', async () => {
+    const deps = makeDeps()
+    const all = Array.from({ length: TASKS_PAGE_SIZE + 5 }, () => makeTask())
+    await post(deps, all.slice(0, TASKS_PAGE_SIZE))
+    await post(deps, all.slice(TASKS_PAGE_SIZE))
+    const one = await since(deps, 0)
+    expect([one.tasks.length, one.more]).toEqual([TASKS_PAGE_SIZE, true])
+    const two = await since(deps, one.rev)
+    expect([two.tasks.length, two.more]).toEqual([5, false])
+  })
+
+  it('starts over when the revision is ahead of the store, and sends the full list for a bad one', async () => {
+    const deps = makeDeps()
+    await post(deps, [makeTask()])
+    expect((await since(deps, 999)).tasks).toHaveLength(1)
+    const bad = await since(deps, 'x')
+    expect(bad.tasks).toHaveLength(1)
+    expect(bad.rev).toBeUndefined()
+  })
+})
+
 describe('concurrent POSTs', () => {
   it('lose no updates on the in-memory store', async () => {
     const store = new MemoryTaskStore()
@@ -295,31 +365,44 @@ describe('RedisTaskStore (fake client)', () => {
       eval: async (script, keys, args) => {
         calls.push({ script, keys, args })
         // Reply as raw strings.
-        return args
+        return ['', 0, args.slice(4)]
       },
       hvals: async () => [JSON.stringify(t)],
+      get: async () => null,
     }
     const store = new RedisTaskStore(fake)
     expect(await store.merge([t])).toEqual([t])
     expect(calls[0].script).toBe(MERGE_SCRIPT)
-    expect(calls[0].keys).toEqual([TASKS_HASH_KEY])
-    expect(JSON.parse(calls[0].args[0])).toEqual(t)
+    expect(calls[0].keys).toEqual([TASKS_HASH_KEY, TASKS_INDEX_KEY, TASKS_REV_KEY])
+    expect(calls[0].args[0]).toBe('') // every task
+    expect(JSON.parse(calls[0].args[4])).toEqual(t)
     expect(await store.getAll()).toEqual([t])
   })
 
   it('also accepts replies the client already parsed, and skips junk', async () => {
     const t = makeTask()
     const store = new RedisTaskStore({
-      eval: async () => [t, '{not json', { id: 'bad' }],
+      eval: async () => ['', 0, [t, '{not json', { id: 'bad' }]],
       hvals: async () => 'nope',
+      get: async () => null,
     })
     expect(await store.merge([])).toEqual([t])
     expect(await store.getAll()).toEqual([])
   })
 
   it('the script only replaces on a strictly newer updatedAt', () => {
-    expect(MERGE_SCRIPT).toContain('inc.updatedAt > stored.updatedAt')
+    expect(MERGE_SCRIPT).toContain('inc.updatedAt > cjson.decode(cur[i]).updatedAt')
     expect(MERGE_SCRIPT).not.toMatch(/HDEL|DEL /)
+  })
+
+  it('answers an idle poll with one GET and skips the script', async () => {
+    const store = new RedisTaskStore({
+      eval: async () => Promise.reject(new Error('script ran')),
+      hvals: async () => [],
+      get: async () => '42',
+    })
+    expect(await store.sync([], 42, [])).toEqual({ tasks: [], rev: 42, more: false })
+    await expect(store.sync([], 41, [])).rejects.toThrow('script ran')
   })
 
   it('reads either pair of env var names', () => {

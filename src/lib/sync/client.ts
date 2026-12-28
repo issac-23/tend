@@ -43,14 +43,15 @@ export async function request(
   }
 }
 
-/** One request to the to-do endpoint (/api/tasks). */
+/** One request to the to-do endpoint (/api/tasks). `since` asks for only what changed after that revision. */
 export function call(
   method: 'GET' | 'POST',
   key: string,
   body?: unknown,
   fetchFn?: FetchFn,
+  since?: number,
 ): Promise<Reply> {
-  return request(SYNC_URL, method, key, body, fetchFn);
+  return request(since === undefined ? SYNC_URL : `${SYNC_URL}?since=${since}`, method, key, body, fetchFn);
 }
 
 export type KeyTest = 'ok' | 'wrong-key' | 'offline' | 'error';

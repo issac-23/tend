@@ -38,6 +38,12 @@ export function json(status: number, data: unknown, extra: Record<string, string
   return { status, headers: { ...BASE_HEADERS, ...extra }, body: JSON.stringify(data) }
 }
 
+/** The `?since=` revision, or null (send every task) when it is absent or not a whole number. */
+function sinceOf(req: ApiRequest): number | null {
+  const raw = new URL(req.url ?? '/', 'http://localhost').searchParams.get('since')
+  return raw !== null && /^\d{1,15}$/.test(raw) ? Number(raw) : null
+}
+
 export async function handleTasks(req: ApiRequest, deps: HandlerDeps): Promise<ApiResponse> {
   const keys = parseKeys(deps.env.DRIFT_SYNC_KEYS)
   if (keys.length === 0) return json(503, { error: 'sync_disabled' })
@@ -93,8 +99,10 @@ export async function handleTasks(req: ApiRequest, deps: HandlerDeps): Promise<A
     const accepted = parsed.data.tasks.filter((t) => Date.parse(t.updatedAt) <= limit)
     const rejected = parsed.data.tasks.filter((t) => Date.parse(t.updatedAt) > limit).map((t) => t.id)
 
-    const tasks = await store.merge(reduceBatch(accepted))
-    return json(200, { tasks, rejected, serverTime: new Date(deps.now()).toISOString() })
+    const batch = reduceBatch(accepted)
+    const since = sinceOf(req)
+    const page = since === null ? { tasks: await store.merge(batch) } : await store.sync(batch, since, rejected)
+    return json(200, { ...page, rejected, serverTime: new Date(deps.now()).toISOString() })
   } catch {
     return json(500, { error: 'storage_error' })
   }
