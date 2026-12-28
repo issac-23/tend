@@ -46,6 +46,12 @@ local function reindex(base)
   return base + #ids
 end
 
+-- The index key was evicted but the tasks survived: rebuild it before any
+-- write or read, or a client with a since cursor would get empty pages.
+if redis.call('EXISTS', index) == 0 and redis.call('HLEN', key) > 0 then
+  reindex(math.max(now, tonumber(redis.call('GET', revKey) or 0)))
+end
+
 local posted, rev, previous = {}, nil, nil
 if #ARGV > 4 then
   local ids, incoming, wins, changed = {}, {}, {}, {}
@@ -104,7 +110,9 @@ else
   end
   if #ids == page then more = 1 end
 end
-for _, id in ipairs(extra) do ids[#ids + 1] = id end
+local seen = {}
+for _, id in ipairs(ids) do seen[id] = true end
+for _, id in ipairs(extra) do if not seen[id] then ids[#ids + 1] = id end end
 local values = {}
 if #ids > 0 then values = redis.call('HMGET', key, unpack(ids)) end
 for _, value in pairs(posted) do values[#values + 1] = value end

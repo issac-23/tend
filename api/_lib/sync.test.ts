@@ -392,7 +392,15 @@ describe('RedisTaskStore (fake client)', () => {
 
   it('the script only replaces on a strictly newer updatedAt', () => {
     expect(MERGE_SCRIPT).toContain('inc.updatedAt > cjson.decode(cur[i]).updatedAt')
-    expect(MERGE_SCRIPT).not.toMatch(/HDEL|DEL /)
+    expect(MERGE_SCRIPT).not.toMatch(/'(H?DEL|UNLINK)',\s*key\b/) // tasks are never deleted
+  })
+
+  it('rebuilds an evicted index before writing or reading, so a since cursor still sees changes', () => {
+    const guard = MERGE_SCRIPT.indexOf("redis.call('EXISTS', index) == 0")
+    expect(guard).toBeGreaterThan(-1)
+    expect(MERGE_SCRIPT.slice(guard)).toMatch(/^[^]*?reindex\(/)
+    expect(guard).toBeLessThan(MERGE_SCRIPT.indexOf("redis.call('HMGET'"))
+    expect(guard).toBeLessThan(MERGE_SCRIPT.indexOf('if since > 0 then'))
   })
 
   it('answers an idle poll with one GET and skips the script', async () => {
