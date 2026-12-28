@@ -3,16 +3,19 @@ import { TendDB } from '../db';
 import { FULL_SYNC_MS } from '../lib/sync/config';
 import { clearSyncKey, setSyncKey } from '../lib/sync/key';
 import { startSync } from '../lib/sync/scheduler';
+import { getStatus } from '../lib/sync/status';
 import { FakeApi } from './fakeApi';
 
 describe('startSync cursor', () => {
   let api: FakeApi;
   let stop: () => void;
+  // The cycle is over, so its reply and cursor are saved.
+  const settled = () => vi.waitFor(() => expect(getStatus().syncing).toBe(false));
   const online = async () => {
     const before = api.sinces.length;
     window.dispatchEvent(new Event('online'));
     await vi.waitFor(() => expect(api.sinces.length).toBe(before + 1));
-    await new Promise((r) => setTimeout(r, 50)); // let the reply be saved
+    await settled();
   };
 
   beforeEach(() => {
@@ -31,14 +34,14 @@ describe('startSync cursor', () => {
   it('is kept between cycles and starts over on a new key and once a day', async () => {
     stop = startSync(new TendDB(`scheduler-${Date.now()}`));
     await vi.waitFor(() => expect(api.sinces).toEqual(['0']));
-    await new Promise((r) => setTimeout(r, 50));
+    await settled();
     await online();
     expect(api.sinces.at(-1)).toBe('1');
 
     setSyncKey('test-key');
     await vi.waitFor(() => expect(api.sinces).toHaveLength(3));
     expect(api.sinces.at(-1)).toBe('0');
-    await new Promise((r) => setTimeout(r, 50));
+    await settled();
     await online();
     expect(api.sinces.at(-1)).toBe('1');
 
