@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { db, type Habit } from '../db';
 import { markChanged } from '../lib/entries';
 import { todayKey, prettyDate, isToday } from '../lib/dates';
@@ -18,8 +18,11 @@ export default function HabitSheet({ habit, date, onClose }: Props) {
   const [note, setNote] = useState('');
   const [entryId, setEntryId] = useState<number | undefined>();
   const [editing, setEditing] = useState(false);
+  // Until the sheet is opened again: a second tap on Save would add the change twice.
+  const saved = useRef(false);
 
   useEffect(() => {
+    saved.current = false;
     if (!habit) return;
     (async () => {
       const e = await db.entries.where({ habitId: habit.id!, date: target }).first();
@@ -33,16 +36,20 @@ export default function HabitSheet({ habit, date, onClose }: Props) {
   if (!habit) return null;
 
   async function save() {
-    if (!habit) return;
+    if (!habit || saved.current) return;
+    saved.current = true;
     const now = new Date().toISOString();
-    await db.transaction('rw', db.entries, db.taps, async () => {
+    await db.transaction('rw', db.habits, db.entries, db.taps, async () => {
       // Read again: sync may have added, changed or removed the entry while the sheet was open.
       const existing = await db.entries.where({ habitId: habit!.id!, date: target }).first();
       const prevValue = existing?.value ?? 0;
       // Saving only a note keeps a synced value, and doesn't make the value look newer.
       const touched = value !== loaded;
-      const nextValue = touched ? value : prevValue;
-      const stamp = touched ? { updatedAt: now } : {};
+      // A change made here goes on top of what sync set meanwhile, up to the target, which the pencil may have changed.
+      const goal = (await db.habits.get(habit!.id!))?.target ?? habit!.target;
+      const added = Math.max(0, Math.min(prevValue + value - loaded, Math.max(prevValue, value, goal)));
+      const nextValue = !touched ? prevValue : existing ? added : value;
+      const stamp = nextValue !== prevValue ? { updatedAt: now } : {};
       if (existing) {
         await db.entries.update(existing.id!, {
           value: nextValue,
@@ -69,6 +76,9 @@ export default function HabitSheet({ habit, date, onClose }: Props) {
           ts: now,
         });
       }
+    }).catch((err) => {
+      saved.current = false; // nothing was written, so Save may be tried again
+      throw err;
     });
     onClose();
   }
@@ -82,11 +92,13 @@ export default function HabitSheet({ habit, date, onClose }: Props) {
     const day = { habitId: habit.id!, date: target };
     await db.transaction('rw', db.entries, db.taps, db.habitDays, async () => {
       const existing = await db.entries.where(day).first();
+      const lastTap = (await db.taps.where(day).sortBy('ts')).at(-1)?.ts;
+      const known = (await db.habitDays.get([day.habitId, target]))?.changedAt ?? '';
       await db.entries.where(day).delete();
       await db.taps.where(day).delete();
-      // Clearing just a note keeps the time the value got to 0.
-      const changedAt = existing && (existing.value > 0 ? new Date().toISOString() : existing.updatedAt);
-      if (changedAt) await markChanged(db, day.habitId, target, changedAt);
+      // Clearing just a note keeps the time the value got to 0, which an undo may have noted already.
+      const changedAt = existing && (existing.value > 0 ? new Date().toISOString() : (existing.updatedAt ?? lastTap));
+      if (changedAt && (existing.value > 0 || changedAt > known)) await markChanged(db, day.habitId, target, changedAt);
     });
     onClose();
   }

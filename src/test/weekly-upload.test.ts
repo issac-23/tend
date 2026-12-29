@@ -2,10 +2,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TendDB } from '../db';
 import { weekDays, weekStartKey } from '../lib/dates';
 import { buildWeekSummary } from '../lib/ai';
-import { setSyncKey } from '../lib/sync/key';
+import { setHabitsShared, setSyncKey } from '../lib/sync/key';
+import { startSync } from '../lib/sync/scheduler';
 import { fitSummary, forgetSent, previousWeekKey, resetWeeklyCache, uploadWeekly } from '../lib/sync/weekly';
 import { startWeeklyUpload } from '../lib/sync/weekly-scheduler';
-import { WEEKLY_DEBOUNCE_MS, WEEKLY_RETRY_MS } from '../lib/sync/config';
+import { HABIT_WAIT_MS, WEEKLY_DEBOUNCE_MS, WEEKLY_RETRY_MS } from '../lib/sync/config';
 
 const KEY = 'test-key';
 let n = 0;
@@ -267,5 +268,78 @@ describe('startWeeklyUpload', () => {
     await vi.advanceTimersByTimeAsync(WEEKLY_RETRY_MS);
     expect(run).not.toHaveBeenCalled();
     stop();
+  });
+});
+
+describe('with habit sync', () => {
+  const last = previousWeekKey(weekStartKey(new Date()));
+  let day: { key: string; date: string; value: number; updatedAt: string } | undefined;
+  let habitsReply: () => Response | Promise<Response>;
+  let puts: { weekStart: string; summary: string }[];
+  let stops: (() => void)[];
+  const open = () => (stops = [startSync(db), startWeeklyUpload(db)]); // in the order App does it
+  const lastWeekSent = () => puts.filter((p) => p.weekStart === last).map((p) => p.summary);
+  const lastWeekNow = async () =>
+    buildWeekSummary(await db.habits.toArray(), await db.entries.toArray(), { days: weekDays(last), through: dateOf(new Date()) });
+  const dateOf = (d: Date) => d.toLocaleDateString('en-CA');
+
+  beforeEach(async () => {
+    await db.habits.toCollection().modify({ syncKey: 'h' });
+    puts = [];
+    day = { key: 'h', date: last, value: 1, updatedAt: `${last}T12:00:00.000Z` };
+    habitsReply = () => Response.json({ habits: null, days: day ? [day] : [], serverTime: new Date().toISOString() });
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url.startsWith('/api/tasks')) return Response.json({ tasks: [], rejected: [], rev: 1, more: false });
+      if (url === '/api/habits') return habitsReply();
+      puts.push(JSON.parse(init.body as string));
+      return Response.json({ applied: true });
+    });
+    setSyncKey(KEY);
+    setHabitsShared(true);
+  });
+  afterEach(() => {
+    stops.forEach((stop) => stop());
+    vi.unstubAllGlobals();
+  });
+
+  it('sends last week with what the laptop ticked, on open', async () => {
+    open();
+    await vi.waitFor(() => expect(puts).toHaveLength(2));
+    expect(await db.entries.count()).toBe(1);
+    expect(lastWeekSent()).toEqual([await lastWeekNow()]);
+  });
+
+  it('and when the app was still open from the week before', async () => {
+    day = undefined;
+    open();
+    await vi.waitFor(() => expect(puts).toHaveLength(2));
+    puts = [];
+    forgetSent(); // as a new week does
+    day = { key: 'h', date: last, value: 1, updatedAt: new Date().toISOString() };
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(puts).toHaveLength(2));
+    expect(await db.entries.count()).toBe(1);
+    expect(lastWeekSent()).toEqual([await lastWeekNow()]);
+  });
+
+  it('a failed habit sync does not hold it back', async () => {
+    habitsReply = () => new Response('{}', { status: 500 });
+    open();
+    await vi.waitFor(() => expect(puts).toHaveLength(2));
+  });
+
+  it('nor does one that hangs, and with sharing off it waits for nothing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    habitsReply = () => new Promise(() => {});
+    const run = vi.fn(async () => ({ status: 'ok' as const, sent: [] }));
+    stops = [startSync(db), startWeeklyUpload(db, run)];
+    await vi.advanceTimersByTimeAsync(HABIT_WAIT_MS - 1);
+    expect(run).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run).toHaveBeenCalledTimes(1);
+
+    setHabitsShared(false);
+    stops.push(startWeeklyUpload(db, run));
+    expect(run).toHaveBeenCalledTimes(2);
   });
 });

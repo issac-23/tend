@@ -16,7 +16,8 @@ export async function restoreBackup(db: TendDB, data: Backup, now: Date = new Da
   await db.transaction('rw', db.habits, db.entries, db.habitDays, async () => {
     const current = (await db.habits.toArray()).filter((h) => h.syncKey);
     // Having the key is not enough: importing the same file twice would bring it here too.
-    const synced = new Set((await db.habitDays.toArray()).map((d) => d.habitId));
+    // Nor is a row without updatedAt: an undo or a cleared day leaves one before any sync.
+    const synced = new Set((await db.habitDays.toArray()).filter((d) => d.updatedAt).map((d) => d.habitId));
     const sharedHere = new Set(current.filter((h) => synced.has(h.id!)).map((h) => h.syncKey));
 
     // A backup from before keys existed: its habits keep the keys they have here now.
@@ -39,10 +40,12 @@ export async function restoreBackup(db: TendDB, data: Backup, now: Date = new Da
     await db.entries.bulkAdd(data.entries.map((en) => { const { id: _id, ...rest } = en; void _id; return { ...rest, habitId: idMap.get(en.habitId) ?? -Math.abs(en.habitId) }; }));
 
     const winning = new Map(data.habits.flatMap((h, i) => (sharedHere.has(habits[i].syncKey) ? [[h.id, newIds[i]]] : [])));
+    // The oldest updatedAt there is: it marks the habit as shared here and is older than any real change.
+    const updatedAt = new Date(0).toISOString();
     await db.habitDays.bulkPut(
       data.entries
         .filter((en) => winning.has(en.habitId) && en.date >= firstShared)
-        .map((en) => ({ habitId: winning.get(en.habitId)!, date: en.date, changedAt: now.toISOString() })),
+        .map((en) => ({ habitId: winning.get(en.habitId)!, date: en.date, updatedAt, changedAt: now.toISOString() })),
     );
   });
 }

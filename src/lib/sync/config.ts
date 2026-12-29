@@ -16,6 +16,8 @@ export const WEEKLY_MAX_SUMMARY_BYTES = 20 * 1024;
 export const WEEKLY_DEBOUNCE_MS = 3000;
 /** Retry a failed (offline or server error) weekly upload after this long. */
 export const WEEKLY_RETRY_MS = 60_000;
+/** Longest the weekly upload waits for a habit sync; two requests that time out fit in it. */
+export const HABIT_WAIT_MS = 30_000;
 /** Weeks of sent-state remembered in this browser. */
 export const WEEKLY_KEEP_SENT = 4;
 /** Each request is aborted after this long. */
