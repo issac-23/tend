@@ -13,6 +13,7 @@ type Props = {
 export default function HabitSheet({ habit, date, onClose }: Props) {
   const target = date ?? todayKey();
   const [value, setValue] = useState(0);
+  const [loaded, setLoaded] = useState(0);
   const [note, setNote] = useState('');
   const [entryId, setEntryId] = useState<number | undefined>();
   const [editing, setEditing] = useState(false);
@@ -22,6 +23,7 @@ export default function HabitSheet({ habit, date, onClose }: Props) {
     (async () => {
       const e = await db.entries.where({ habitId: habit.id!, date: target }).first();
       setValue(e?.value ?? 0);
+      setLoaded(e?.value ?? 0);
       setNote(e?.note ?? '');
       setEntryId(e?.id);
     })();
@@ -33,31 +35,33 @@ export default function HabitSheet({ habit, date, onClose }: Props) {
     if (!habit) return;
     const now = new Date().toISOString();
     await db.transaction('rw', db.entries, db.taps, async () => {
-      const existing = entryId ? await db.entries.get(entryId) : undefined;
+      // Read again: sync may have added, changed or removed the entry while the sheet was open.
+      const existing = await db.entries.where({ habitId: habit!.id!, date: target }).first();
       const prevValue = existing?.value ?? 0;
-      if (entryId) {
-        await db.entries.update(entryId, {
-          value,
+      const nextValue = value === loaded ? prevValue : value; // saving only a note keeps a synced value
+      if (existing) {
+        await db.entries.update(existing.id!, {
+          value: nextValue,
           note: note.trim() || undefined,
           updatedAt: now,
         });
-      } else if (value > 0 || note.trim()) {
+      } else if (nextValue > 0 || note.trim()) {
         await db.entries.add({
           habitId: habit!.id!,
           date: target,
-          value,
+          value: nextValue,
           note: note.trim() || undefined,
           createdAt: now,
           updatedAt: now,
         });
       }
-      const delta = value - prevValue;
+      const delta = nextValue - prevValue;
       if (delta !== 0) {
         await db.taps.add({
           habitId: habit!.id!,
           date: target,
           delta,
-          value,
+          value: nextValue,
           ts: now,
         });
       }
@@ -72,7 +76,7 @@ export default function HabitSheet({ habit, date, onClose }: Props) {
     }
     if (!confirm(`Clear ${isToday(target) ? "today's" : prettyDate(target) + "'s"} entry for "${habit.name}"?`)) return;
     await db.transaction('rw', db.entries, db.taps, async () => {
-      await db.entries.delete(entryId);
+      await db.entries.where({ habitId: habit!.id!, date: target }).delete();
       await db.taps.where({ habitId: habit!.id!, date: target }).delete();
     });
     onClose();

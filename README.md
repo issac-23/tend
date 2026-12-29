@@ -51,6 +51,10 @@ Everything lives in IndexedDB on the device. Export regularly from **Settings â†
 
 The **To-do** tab shows the same list as the drift desktop app. It works offline and syncs through `/api/tasks` (see `docs/sync-api.md`). Paste this device's key under **Settings, drift sync**; it is stored in this browser only. Without a key the tab still works, it just doesn't sync. To-dos are not part of the JSON backup, the server holds the shared copy.
 
+## Share habits with a laptop
+
+With a key saved, **Settings, Share habits with my laptop** sends the active habit names and the last 31 days to your private server (`/api/habits`) and brings ticks made on the laptop back; the newer change wins. It is off by default. Turn it on on one device only, because a second browser has its own habit list. See `docs/sync-api.md`.
+
 ## Weekly recap upload
 
 While the app is open and a key is set, tend sends the current week's summary (Monday to Sunday, local time) to `/api/weekly`, and the previous week once on the first open of a new week. A scheduled job on your laptop can then run `node scripts/fetch-weekly.mjs` to pull last week's summary as Markdown. See `docs/sync-api.md`. The Weekly page shows a quiet line with the time of the last upload; nothing is sent without a key.

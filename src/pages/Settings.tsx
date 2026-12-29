@@ -5,6 +5,8 @@ import { notifEnabled, setNotifEnabled, notifHour, setNotifHour, requestNotifPer
 import { Download, Upload, Bell, ArchiveRestore, Trash2, RefreshCw } from 'lucide-react';
 import { getSyncKey, setSyncKey, clearSyncKey, maskKey } from '../lib/sync/key';
 import { testKey, type KeyTest } from '../lib/sync/client';
+import { habitsShared, setHabitsShared, type HabitOutcome } from '../lib/sync/habits';
+import { useSyncStatus } from '../lib/sync/status';
 import { disablePush, enablePush, getPushState, type PushResult, type PushState } from '../lib/push';
 import HabitReorderList from '../components/HabitReorderList';
 
@@ -15,6 +17,45 @@ const TEST_COPY: Record<KeyTest | 'testing', string> = {
   offline: "Can't reach the server. You're offline, or it timed out.",
   error: "The server answered with an error. Sync may not be set up yet, or try again in a minute.",
 };
+
+const HABITS_COPY: Record<HabitOutcome, string> = {
+  ok: 'Habits are in sync.',
+  offline: 'Offline. Changes are saved and sent later.',
+  unauthorized: 'Key not accepted.',
+  error: "Couldn't reach sync, will retry.",
+  off: 'Syncing...',
+  'no-key': 'Syncing...',
+};
+
+function ShareHabits() {
+  const [on, setOn] = useState(habitsShared());
+  const { habits } = useSyncStatus();
+
+  function toggle() {
+    setHabitsShared(!on);
+    setOn(habitsShared());
+  }
+
+  return (
+    <div className="mt-4">
+      <div className="flex items-center justify-between mb-1">
+        <span id="share-habits" className="text-sm">Share habits with my laptop</span>
+        <button
+          onClick={toggle}
+          className={`relative w-11 h-6 rounded-full transition-colors ${on ? 'bg-white' : 'bg-surface2'}`}
+          aria-pressed={on}
+          aria-labelledby="share-habits"
+        >
+          <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full transition-transform ${on ? 'bg-black translate-x-5' : 'bg-muted translate-x-0'}`} />
+        </button>
+      </div>
+      <p className="text-[11px] text-muted leading-relaxed">
+        Habit names and the last 31 days go to your private server. Turn it on on one device only.
+      </p>
+      {on && <p role="status" className="text-[11px] text-muted mt-2">{HABITS_COPY[habits ?? 'off']}</p>}
+    </div>
+  );
+}
 
 function DriftSync() {
   const [saved, setSaved] = useState(getSyncKey());
@@ -74,6 +115,7 @@ function DriftSync() {
               {TEST_COPY[result]}
             </p>
           )}
+          <ShareHabits />
         </>
       ) : (
         <div className="flex gap-2">

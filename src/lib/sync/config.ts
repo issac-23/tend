@@ -1,9 +1,15 @@
-// Every tunable number for to-do sync lives here.
+// Every tunable number for sync lives here.
 
 /** Path of the same-origin sync endpoint. */
 export const SYNC_URL = '/api/tasks';
 /** Path of the weekly-summary endpoint. */
 export const WEEKLY_URL = '/api/weekly';
+/** Path of the shared-habits endpoint. */
+export const HABITS_URL = '/api/habits';
+/** Days of habit history shared, today included. Must stay under the API's HABIT_DAYS_KEPT. */
+export const HABIT_SYNC_DAYS = 31;
+/** The API's MAX_HABITS and MAX_HABIT_* limits (api/_lib/config.ts). */
+export const HABIT_LIMITS = { habits: 100, name: 200, emoji: 40, unit: 50, value: 1_000_000 };
 /** Largest summary the API takes, in bytes (api/_lib/config.ts MAX_SUMMARY_BYTES). */
 export const WEEKLY_MAX_SUMMARY_BYTES = 20 * 1024;
 /** Wait after a habit change before uploading, so a burst of taps is one request. */
