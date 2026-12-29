@@ -221,8 +221,10 @@ export default function Settings() {
       await db.transaction('rw', db.habits, db.entries, async () => {
         await db.habits.clear();
         await db.entries.clear();
-        await db.habits.bulkAdd(data.habits.map((h: { id?: number } & Record<string, unknown>) => { const { id: _id, ...rest } = h; void _id; return rest; }));
-        await db.entries.bulkAdd(data.entries.map((en: { id?: number } & Record<string, unknown>) => { const { id: _id, ...rest } = en; void _id; return rest; }));
+        const newIds = await db.habits.bulkAdd(data.habits.map((h: { id?: number } & Record<string, unknown>) => { const { id: _id, ...rest } = h; void _id; return rest; }), { allKeys: true });
+        const idMap = new Map(data.habits.map((h: { id?: number }, i: number) => [h.id, newIds[i]]));
+        // An entry whose habit isn't in the file is kept, with a negative id so it can't land on a new habit.
+        await db.entries.bulkAdd(data.entries.map((en: { id?: number; habitId: number } & Record<string, unknown>) => { const { id: _id, ...rest } = en; void _id; return { ...rest, habitId: idMap.get(en.habitId) ?? -Math.abs(en.habitId) }; }));
       });
       alert('Imported.');
     } catch (err) {
