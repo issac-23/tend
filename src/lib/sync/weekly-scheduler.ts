@@ -1,7 +1,8 @@
 import type { TendDB } from '../../db';
-import { WEEKLY_DEBOUNCE_MS, WEEKLY_RETRY_MS } from './config';
-import { getSyncKey, onSyncKeyChange } from './key';
+import { HABIT_WAIT_MS, WEEKLY_DEBOUNCE_MS, WEEKLY_RETRY_MS } from './config';
+import { getSyncKey, habitsShared, onSyncKeyChange } from './key';
 import { createRunner } from './runner';
+import { syncSettled } from './scheduler';
 import { forgetSent, uploadWeekly, type WeeklyOutcome } from './weekly';
 
 /**
@@ -22,6 +23,9 @@ export function startWeeklyUpload(
   const runner = createRunner(async () => {
     clearTimeout(retry);
     if (!getSyncKey() || navigator.onLine === false) return;
+    // A finished week is sent once, so the laptop's ticks must be in first. App starts the sync
+    // before this, so its cycle for the same event is already running here.
+    if (habitsShared()) await Promise.race([syncSettled(), new Promise((r) => setTimeout(r, HABIT_WAIT_MS))]);
     const out = await run();
     // Retry only what can heal by itself (offline, server errors). A 4xx would be
     // refused again, so log it once and wait for the next habit change instead.

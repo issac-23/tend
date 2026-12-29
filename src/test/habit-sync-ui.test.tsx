@@ -6,6 +6,7 @@ import { MemoryHabitStore } from '../../api/_lib/habits-store';
 import { db } from '../db';
 import HabitSheet from '../components/HabitSheet';
 import Settings from '../pages/Settings';
+import { adjustEntry, undoTap } from '../lib/entries';
 import { syncHabits } from '../lib/sync/habits';
 import { habitsShared, setHabitsShared, setSyncKey } from '../lib/sync/key';
 import { setStatus } from '../lib/sync/status';
@@ -71,6 +72,32 @@ describe('the day sheet while sync changes the entry behind it', () => {
     expect(await save()).toEqual([3]);
   });
 
+  it('adds a change made here to a value that changed meanwhile, up to the target', async () => {
+    const { save } = await open(2);
+    await db.entries.toCollection().modify({ value: 5 });
+    await click(button('+'));
+    expect(await save()).toEqual([6]);
+    expect(await db.taps.toArray()).toMatchObject([{ delta: 1, value: 6 }]);
+  });
+
+  it.each([
+    ['+', 7, [8]],
+    ['−', 0, [0]],
+  ])('%s on top of an outside change stays between 0 and the target', async (sign, outside, expected) => {
+    const { save } = await open(5);
+    await db.entries.toCollection().modify({ value: outside });
+    await click(button(sign));
+    await click(button(sign));
+    expect(await save()).toEqual(expected);
+  });
+
+  it('saves exactly the number shown, also above the target, when nothing changed meanwhile', async () => {
+    const { save } = await open(8);
+    await click(button('+'));
+    await click(button('+'));
+    expect(await save()).toEqual([10]);
+  });
+
   it('saving only a note does not make the value look newer', async () => {
     const { id, save } = await open(2);
     await db.entries.toCollection().modify({ updatedAt: now });
@@ -89,31 +116,92 @@ describe('the day sheet while sync changes the entry behind it', () => {
     expect(entry.updatedAt).toBeUndefined();
   });
 
-  it('clearing a day keeps its time, so a later laptop tick wins over it', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+  describe('clearing', () => {
     const at = (minutes: number) => vi.setSystemTime(Date.parse(now) + minutes * 60_000);
-    at(0);
-    const store = new MemoryHabitStore();
+    let server: MemoryHabitStore;
     const api = (method: string, body?: string) =>
       handleHabits(
         { method, headers: { authorization: 'Bearer k' }, body },
-        { env: { DRIFT_SYNC_KEYS: 'k' }, getStore: () => store, now: () => Date.now() },
+        { env: { DRIFT_SYNC_KEYS: 'k' }, getStore: () => server, now: () => Date.now() },
       );
     const fetchFn = (async (_url: string, init: RequestInit) => new Response((await api(init.method!, init.body as string)).body)) as unknown as typeof fetch;
-    setSyncKey('k');
-    setHabitsShared(true);
-    const { id } = await open(2);
-    expect(await syncHabits(db, { key: 'k', fetchFn })).toBe('ok');
+    const sync = async () => expect(await syncHabits(db, { key: 'k', fetchFn })).toBe('ok');
+    const laptop = async (id: number, value: number) => {
+      const key = (await db.habits.get(id))!.syncKey;
+      await api('POST', JSON.stringify({ days: [{ key, date, value, updatedAt: new Date().toISOString() }] }));
+    };
+    const clear = async () => {
+      await click(host.querySelector<HTMLElement>('[aria-label="Clear entry"]')!);
+      await vi.waitFor(async () => expect(await db.entries.count()).toBe(0));
+    };
+    /** Saves a note on the day without a value, opens the sheet again and clears it. */
+    const noteThenClear = async (id: number, save: () => Promise<number[]>) => {
+      await typeNote('nothing today');
+      expect(await save()).toEqual([0]);
+      await render(<></>);
+      await render(<HabitSheet habit={(await db.habits.get(id))!} date={date} onClose={() => {}} />);
+      await vi.waitFor(() => expect(host.querySelector('textarea')!.value).toBe('nothing today'));
+      await clear();
+    };
 
-    at(10);
-    await click(host.querySelector<HTMLElement>('[aria-label="Clear entry"]')!);
-    await vi.waitFor(async () => expect(await db.entries.count()).toBe(0));
-    at(15);
-    const key = (await db.habits.get(id))!.syncKey;
-    await api('POST', JSON.stringify({ days: [{ key, date, value: 5, updatedAt: new Date().toISOString() }] }));
-    at(20);
-    expect(await syncHabits(db, { key: 'k', fetchFn })).toBe('ok');
-    expect((await db.entries.toArray()).map((e) => e.value)).toEqual([5]);
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      at(0);
+      server = new MemoryHabitStore();
+      setSyncKey('k');
+      setHabitsShared(true);
+    });
+
+    it('a day keeps its time, so a later laptop tick wins over it', async () => {
+      const { id } = await open(2);
+      await sync();
+      at(10);
+      await clear();
+      at(15);
+      await laptop(id, 5);
+      at(20);
+      await sync();
+      expect((await db.entries.toArray()).map((e) => e.value)).toEqual([5]);
+    });
+
+    it('a note keeps the time of an untick before it, so an older laptop tick stays out', async () => {
+      const { id, save } = await open();
+      await sync();
+      at(5);
+      await laptop(id, 1);
+      const habit = (await db.habits.get(id))!;
+      at(10);
+      await adjustEntry(db, habit, date, 1);
+      at(11);
+      await adjustEntry(db, habit, date, -1);
+      at(12);
+      await noteThenClear(id, save);
+      at(20);
+      await sync();
+      expect(await db.entries.count()).toBe(0);
+      expect(JSON.parse((await api('GET')).body).days).toMatchObject([{ value: 0 }]);
+    });
+
+    it('a note does not replace the later time of an undo', async () => {
+      const { id, save } = await open();
+      await sync();
+      const habit = (await db.habits.get(id))!;
+      at(8);
+      await adjustEntry(db, habit, date, 1);
+      at(9);
+      await adjustEntry(db, habit, date, -1);
+      at(10);
+      await laptop(id, 1);
+      at(11);
+      await adjustEntry(db, habit, date, 1);
+      at(12);
+      await undoTap(db, (await db.taps.toArray()).at(-1)!.id!);
+      at(13);
+      await noteThenClear(id, save);
+      at(20);
+      await sync();
+      expect(await db.entries.count()).toBe(0);
+    });
   });
 });
 

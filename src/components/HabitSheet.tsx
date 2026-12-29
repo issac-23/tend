@@ -41,8 +41,10 @@ export default function HabitSheet({ habit, date, onClose }: Props) {
       const prevValue = existing?.value ?? 0;
       // Saving only a note keeps a synced value, and doesn't make the value look newer.
       const touched = value !== loaded;
-      const nextValue = touched ? value : prevValue;
-      const stamp = touched ? { updatedAt: now } : {};
+      // A change made here goes on top of what sync set meanwhile, up to the target.
+      const added = Math.max(0, Math.min(prevValue + value - loaded, Math.max(prevValue, value, habit!.target)));
+      const nextValue = !touched ? prevValue : existing ? added : value;
+      const stamp = nextValue !== prevValue ? { updatedAt: now } : {};
       if (existing) {
         await db.entries.update(existing.id!, {
           value: nextValue,
@@ -82,11 +84,13 @@ export default function HabitSheet({ habit, date, onClose }: Props) {
     const day = { habitId: habit.id!, date: target };
     await db.transaction('rw', db.entries, db.taps, db.habitDays, async () => {
       const existing = await db.entries.where(day).first();
+      const lastTap = (await db.taps.where(day).sortBy('ts')).at(-1)?.ts;
+      const known = (await db.habitDays.get([day.habitId, target]))?.changedAt ?? '';
       await db.entries.where(day).delete();
       await db.taps.where(day).delete();
-      // Clearing just a note keeps the time the value got to 0.
-      const changedAt = existing && (existing.value > 0 ? new Date().toISOString() : existing.updatedAt);
-      if (changedAt) await markChanged(db, day.habitId, target, changedAt);
+      // Clearing just a note keeps the time the value got to 0, which an undo may have noted already.
+      const changedAt = existing && (existing.value > 0 ? new Date().toISOString() : (existing.updatedAt ?? lastTap));
+      if (changedAt && (existing.value > 0 || changedAt > known)) await markChanged(db, day.habitId, target, changedAt);
     });
     onClose();
   }

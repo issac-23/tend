@@ -453,6 +453,15 @@ describe('habit list and key', () => {
       await endsAtEight(backup.habits[0].syncKey);
     });
 
+    it('also when a tap was undone between two imports', async () => {
+      const backup = await backupThenReinstall();
+      await restoreBackup(db, backup, at(20));
+      await tap(1, 21, '2026-05-20');
+      await undoTap(db, (await db.taps.toArray())[0].id!, () => at(22));
+      await restoreBackup(db, backup, at(23));
+      await endsAtEight(backup.habits[0].syncKey);
+    });
+
     it.each([['createdAt', iso(0)], ['no time at all', '']])('also when an entry has %s only', async (_what, createdAt) => {
       const backup = await backupThenReinstall();
       backup.entries = backup.entries.map(({ updatedAt: _u, ...e }) => (void _u, { ...e, createdAt }));

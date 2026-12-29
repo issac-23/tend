@@ -7,6 +7,11 @@ import { createRunner } from './runner';
 import { setStatus } from './status';
 import { syncOnce, type SyncCursor } from './sync';
 
+let current: Promise<void> = Promise.resolve();
+
+/** Resolves when the running sync cycle, if any, is over. Never rejects. */
+export const syncSettled = () => current;
+
 /**
  * Starts syncing: on open, on `online`, when the tab becomes visible, after
  * local changes (debounced) and every INTERVAL_MS while visible. Habits follow the
@@ -41,7 +46,9 @@ export function startSync(db: TendDB): () => void {
     setStatus({ habits: await syncHabits(db, { key }) });
   });
 
-  const trigger = () => void runner.request();
+  const trigger = () => {
+    current = runner.request();
+  };
   let debounce: ReturnType<typeof setTimeout> | undefined;
   const onChange = () => {
     clearTimeout(debounce);
