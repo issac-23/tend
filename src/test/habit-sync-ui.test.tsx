@@ -91,6 +91,44 @@ describe('the day sheet while sync changes the entry behind it', () => {
     expect(await save()).toEqual(expected);
   });
 
+  it('a double tap on Save counts the change once', async () => {
+    const { save } = await open(2);
+    await click(button('+'));
+    await act(async () => {
+      button('Save').click();
+      button('Save').click();
+    });
+    expect(await save()).toEqual([3]);
+    expect(await db.taps.count()).toBe(1);
+  });
+
+  it('can save again after a save that failed, and after the sheet was opened again', async () => {
+    const { id, save } = await open(2);
+    await click(button('+'));
+    const failed = vi.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('full'));
+    const unhandled = vi.fn();
+    process.once('unhandledRejection', unhandled);
+    await click(button('Save'));
+    await vi.waitFor(() => expect(unhandled).toHaveBeenCalled());
+    failed.mockRestore();
+    expect(await save()).toEqual([3]);
+
+    await render(<HabitSheet habit={null} date={date} onClose={() => {}} />);
+    await render(<HabitSheet habit={(await db.habits.get(id))!} date={date} onClose={() => {}} />);
+    await vi.waitFor(() => expect(host.querySelector('.text-3xl')!.textContent).toBe('3 / 8'));
+    await click(button('+'));
+    await click(button('Save'));
+    await vi.waitFor(async () => expect((await db.entries.toArray())[0].value).toBe(4));
+  });
+
+  it('uses a target that was raised while the sheet was open', async () => {
+    const { id, save } = await open(7);
+    await db.habits.update(id, { target: 12 });
+    await db.entries.toCollection().modify({ value: 9 });
+    await click(button('+'));
+    expect(await save()).toEqual([10]);
+  });
+
   it('saves exactly the number shown, also above the target, when nothing changed meanwhile', async () => {
     const { save } = await open(8);
     await click(button('+'));
