@@ -72,6 +72,35 @@ Status codes: 200 ok, 204 OPTIONS, 400 invalid body or week, 401 bad or missing 
 
 Storage: one hash, `drift:weekly`, keyed by `weekStart`. The write and the trim run as one Lua script, like the task merge.
 
+## Habits (`/api/habits`)
+
+Lets the phone and a laptop dashboard tick the same habits. It is another Vercel function (`api/habits.ts`) on the same Redis, with the same keys, bearer auth, 503 rules and no CORS. Only `GET`, `POST` and `OPTIONS` exist.
+
+`GET /api/habits` returns everything kept. `habits` is `null` until a list has been posted:
+
+```json
+{
+  "habits": {
+    "at": "2026-06-01T08:00:00.000Z",
+    "list": [{ "key": "3f0c...", "name": "water", "emoji": "💧", "target": 8, "unit": "glasses", "order": 0 }]
+  },
+  "days": [{ "key": "3f0c...", "date": "2026-06-01", "value": 3, "updatedAt": "2026-06-01T11:30:00.000Z" }],
+  "serverTime": "2026-06-01T12:00:00.000Z"
+}
+```
+
+`POST /api/habits` takes `{ "habits": { "at", "list" }, "days": [ ... ] }`, both optional, and returns the same full shape after the merge.
+
+- A list item is `{ key, name (up to 200 chars), emoji (up to 40), target (0 to 1000000), unit (up to 50), order (0 to 100) }`, at most 100 of them. A key is 1 to 64 letters, digits, `-` or `_`.
+- A day is `{ key, date (a real YYYY-MM-DD in the device's local time), value (0 to 1000000), updatedAt }`, at most 1000 in one POST. A `value` of 0 means unticked and is stored like any other value.
+- Unknown keys are rejected and the body is at most 1 MB.
+
+Merge rule: the list is replaced as a whole, only by one with a strictly newer `at`. Days merge per key and date: the incoming one wins only if its `updatedAt` is strictly newer. An `at` or `updatedAt` more than 5 minutes ahead of the server clock, or a `date` more than one day ahead of the server's UTC date, is skipped and the rest is merged; compare the reply with what you sent to notice. A device with a slow clock should stamp a change to a day at least 1 ms after the `updatedAt` it last saw for that day.
+
+Days more than 62 days old are removed on every request. Status codes are the same as for tasks. Storage: `drift:habits` (a hash with `at` and `list`) and `drift:habits:days` (a hash keyed by `date|key`). Merge, trim and read run as one Lua script.
+
+The list has one owner, the phone; the laptop should only post `days`. In tend the switch **Settings, Share habits with my laptop** is off by default, and nothing goes to this endpoint until it is on. It shares the active habits and the last 31 days. A habit's key is a random UUID saved with the habit on its first sync, so it survives renames and is part of the JSON backup. The phone remembers, per habit and day, what it last agreed with the server (`habitDays` in IndexedDB) and works out from that what changed on which side.
+
 ## Fetching last week on the laptop
 
 `scripts/fetch-weekly.mjs` needs only `node`. It reads `url` and `key` from `~/.drift/sync.json` (the same file drift uses; `DRIFT_SYNC_FILE` or `--key-file` points elsewhere, `--url` or `DRIFT_SYNC_URL` overrides the address), fetches last week's summary (or `--week YYYY-MM-DD`) and prints it as Markdown. It never prints the key. Exit codes: 0 ok, 1 usage or setup problem, 2 key rejected (401), 3 no summary for that week (404), 4 offline or server error.

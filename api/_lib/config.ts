@@ -27,6 +27,21 @@ export const MAX_WEEKLY_BODY_BYTES = 64 * 1024
 /** A weekStart further ahead of the server's date than this is rejected, so a bad clock can't evict real weeks. */
 export const MAX_WEEK_AHEAD_DAYS = 14
 
+/** Redis hash with the shared habit list: `at` and `list` (JSON). */
+export const HABITS_LIST_KEY = 'drift:habits'
+/** Redis hash holding one value per habit and day, keyed by `date|habit key`. */
+export const HABIT_DAYS_KEY = 'drift:habits:days'
+/** Days older than this are removed. The phone shares its last 31. */
+export const HABIT_DAYS_KEPT = 62
+/** A day further ahead of the server's UTC date than this is skipped; a device east of UTC can be one day ahead. */
+export const MAX_HABIT_DAYS_AHEAD = 1
+export const MAX_HABITS = 100
+export const MAX_HABIT_NAME_LENGTH = 200
+export const MAX_HABIT_EMOJI_LENGTH = 40
+export const MAX_HABIT_UNIT_LENGTH = 50
+/** Largest target or day value. */
+export const MAX_HABIT_VALUE = 1_000_000
+
 /** Redis hash of Web Push subscriptions, keyed by endpoint URL. */
 export const PUSH_SUBS_HASH_KEY = 'drift:push-subs'
 /** Most subscriptions kept; one person has a few devices, so this only stops abuse. */

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { MAX_BODY_BYTES } from './config.js'
 import { handleTasks, type ApiRequest, type ApiResponse, type HandlerDeps } from './handler.js'
+import { handleHabits, type HabitsHandlerDeps } from './habits-handler.js'
 import { handleMcp, handleOauth, type McpDeps } from './mcp-handler.js'
 import { handlePush, handlePushSend, type PushDeps } from './push-handler.js'
 import { handleWeekly, type WeeklyHandlerDeps } from './weekly-handler.js'
@@ -56,6 +57,11 @@ export function toNodeHandler(deps: HandlerDeps) {
 /** Adapts handleWeekly to a Vercel Node function (req, res). */
 export function toWeeklyNodeHandler(deps: WeeklyHandlerDeps) {
   return adapt((r) => handleWeekly(r, deps), ['PUT'])
+}
+
+/** Adapts handleHabits to a Vercel Node function (req, res). */
+export function toHabitsNodeHandler(deps: HabitsHandlerDeps) {
+  return adapt((r) => handleHabits(r, deps), ['POST'])
 }
 
 /** Adapts handleMcp to a Vercel Node function (req, res). */
