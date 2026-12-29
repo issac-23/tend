@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleHabits } from '../../api/_lib/habits-handler';
 import { MemoryHabitStore } from '../../api/_lib/habits-store';
 import { TendDB, type Habit } from '../db';
+import { restoreBackup } from '../lib/backup';
 import { adjustEntry, undoTap } from '../lib/entries';
-import { setHabitsShared, syncHabits } from '../lib/sync/habits';
+import { claimHabitList, syncHabits } from '../lib/sync/habits';
 import { DEBOUNCE_MS } from '../lib/sync/config';
-import { clearSyncKey, setSyncKey } from '../lib/sync/key';
+import { clearSyncKey, habitsShared, setHabitsShared, setSyncKey } from '../lib/sync/key';
 import { startSync } from '../lib/sync/scheduler';
 import { getStatus } from '../lib/sync/status';
 
@@ -56,6 +57,7 @@ beforeEach(async () => {
   minute = 0;
   calls = [];
   during = null;
+  setSyncKey('phone');
   setHabitsShared(true);
   await db.habits.bulkAdd([
     { name: 'water', emoji: 'W', target: 8, unit: 'glasses', order: 0, createdAt: iso(-9999) },
@@ -190,7 +192,7 @@ describe('changes', () => {
 
   it('a note alone is not a change and does not beat a remote value', async () => {
     const h = await habit('bed');
-    await db.entries.add({ habitId: h.id!, date: TODAY, value: 0, note: 'late', createdAt: iso(9), updatedAt: iso(9) });
+    await db.entries.add({ habitId: h.id!, date: TODAY, value: 0, note: 'late', createdAt: iso(9) });
     await sync();
     expect(posts()).toHaveLength(0);
     await api('POST', 'laptop', JSON.stringify({ days: [{ key: h.syncKey, date: TODAY, value: 1, updatedAt: iso(8) }] }));
@@ -218,6 +220,73 @@ describe('changes', () => {
     await sync();
     expect(await valueOf(await habit())).toBe(0);
     expect((await server()).days[0]).toMatchObject({ value: 0, updatedAt: iso(20) });
+  });
+
+  it('an undo keeps its time, so a later laptop tick wins over it', async () => {
+    minute = 20;
+    await undoTap(db, (await db.taps.toArray())[0].id!, () => at(20));
+    expect(await db.entries.count()).toBe(0);
+    await laptop(4, 25);
+    minute = 30;
+    await sync();
+    expect(await valueOf(await habit())).toBe(4);
+    expect((await server()).days[0]).toMatchObject({ value: 4, updatedAt: iso(25) });
+  });
+
+  it('an undo beats an earlier laptop tick', async () => {
+    await laptop(4, 15);
+    minute = 20;
+    await undoTap(db, (await db.taps.toArray())[0].id!, () => at(20));
+    minute = 30;
+    await sync();
+    expect((await server()).days[0]).toMatchObject({ value: 0, updatedAt: iso(20) });
+    expect(await valueOf(await habit())).toBe(0);
+  });
+
+  it.each([['before', 1], ['after', 0]])('a change and back beats an older laptop value that arrives %s the sync', async (_when, first) => {
+    await tap(1, 20);
+    await tap(-1, 21);
+    minute = 30;
+    if (!first) await sync();
+    await laptop(5, 15);
+    await sync();
+    expect(await valueOf(await habit())).toBe(1);
+    expect((await server()).days[0]).toMatchObject({ value: 1, updatedAt: iso(21) });
+    calls = [];
+    await sync();
+    expect(posts()).toHaveLength(0); // settled
+  });
+
+  it('a tick and untick before the day was ever synced beat an older laptop value, and send no zero alone', async () => {
+    await tap(1, 8, '2026-05-30');
+    await tap(-1, 9, '2026-05-30');
+    await sync();
+    expect(posts()).toHaveLength(0);
+    await laptop(1, 7, '2026-05-30');
+    await sync();
+    expect(await valueOf(await habit(), '2026-05-30')).toBe(0);
+    expect((await server()).days[0]).toMatchObject({ value: 0, updatedAt: iso(9) });
+  });
+
+  it('a tap at the target changes nothing, so a laptop value from before it still wins', async () => {
+    const h = await habit('bed');
+    await adjustEntry(db, h, TODAY, 1, { clock: () => at(1) });
+    await sync();
+    await adjustEntry(db, h, TODAY, 1, { clock: () => at(20) });
+    await api('POST', 'laptop', JSON.stringify({ days: [{ key: h.syncKey ?? (await habit('bed')).syncKey, date: TODAY, value: 0, updatedAt: iso(10) }] }));
+    minute = 30;
+    await sync();
+    expect(await valueOf(h)).toBe(0);
+  });
+
+  it('a phone clock that runs ahead does not keep beating the laptop', async () => {
+    await tap(1, 600);
+    await sync();
+    minute = 12;
+    await laptop(5, 12);
+    minute = 13;
+    await sync();
+    expect(await valueOf(await habit())).toBe(5);
   });
 
   it('a phone clock that runs ahead is held to the server time', async () => {
@@ -306,32 +375,164 @@ describe('habit list and key', () => {
     expect(days[0].key).toBe(before.syncKey);
   });
 
-  it('survives an import that gives every habit a new id, without zeroing days the backup lacks', async () => {
+  it('a restored backup keeps its keys and wins over newer server values; days it lacks come back', async () => {
     await tap(1, 0, '2026-05-31');
+    await tap(1);
+    await tap(2, 0, '2026-05-29');
     await sync();
     const backup = { habits: await db.habits.toArray(), entries: await db.entries.toArray() };
     minute = 10;
     await tap(4);
+    await laptop(0, 10, '2026-05-31');
+    await laptop(6, 10, '2026-05-30');
     await sync();
-
-    // What Settings does on import.
     const oldId = (await habit()).id!;
-    await db.transaction('rw', db.habits, db.entries, async () => {
-      await db.habits.clear();
-      await db.entries.clear();
-      const strip = <T extends { id?: number }>({ id: _id, ...rest }: T) => (void _id, rest);
-      const ids = await db.habits.bulkAdd(backup.habits.map(strip) as Habit[], { allKeys: true });
-      const idMap = new Map(backup.habits.map((h, i) => [h.id, ids[i]]));
-      await db.entries.bulkAdd(backup.entries.map((e) => ({ ...strip(e), habitId: idMap.get(e.habitId)! })));
-    });
+
+    minute = 20;
+    await restoreBackup(db, backup, at(20));
+    await laptop(7, 15, '2026-05-29'); // before the restore
+    minute = 30;
+    await sync();
     const h = await habit();
     expect(h.id).not.toBe(oldId);
-    minute = 20;
-    const list = (await server()).habits;
+    const days = ['2026-05-29', '2026-05-30', '2026-05-31', TODAY];
+    const local = () => Promise.all(days.map((d) => valueOf(h, d)));
+    expect(await local()).toEqual([2, 6, 1, 1]);
+    const { habits, days: kept } = await server();
+    expect(habits!.list[0].key).toBe(h.syncKey);
+    expect(h.syncKey).toBe(backup.habits[0].syncKey);
+    expect(kept.map((d) => [d.value, d.updatedAt])).toEqual([[2, iso(20)], [6, iso(10)], [1, iso(20)], [1, iso(20)]]);
+
+    // A change made after the restore still wins.
+    await laptop(3, 25);
     await sync();
-    expect((await server()).habits).toEqual(list);
-    expect((await server()).days.map((d) => d.value)).toEqual([1, 4]);
-    expect([await valueOf(h, '2026-05-31'), await valueOf(h)]).toEqual([1, 4]);
+    expect(await local()).toEqual([2, 6, 1, 3]);
+  });
+
+  describe('restoring an older backup after a reinstall', () => {
+    const backupThenReinstall = async () => {
+      await tap(1);
+      await sync();
+      const backup = { habits: await db.habits.toArray(), entries: await db.entries.toArray() };
+      minute = 10;
+      await tap(7);
+      await sync();
+      db = new TendDB(`habit-sync-new-${n++}`);
+      await db.habits.add({ name: 'starter', emoji: '', target: 1, unit: '', order: 0, createdAt: iso(11) });
+      minute = 20;
+      return backup;
+    };
+    const endsAtEight = async (key?: string) => {
+      minute = 30;
+      expect(await sync()).toBe('ok');
+      expect(await valueOf(await habit())).toBe(8);
+      const { habits, days } = await server();
+      expect(habits!.list[0].key).toBe(key);
+      expect(days).toMatchObject([{ key, value: 8, updatedAt: iso(10) }]);
+    };
+
+    it('takes the newer server value', async () => {
+      const backup = await backupThenReinstall();
+      await restoreBackup(db, backup, at(20));
+      await endsAtEight(backup.habits[0].syncKey);
+    });
+
+    it("also after this phone's habits were chosen first", async () => {
+      const backup = await backupThenReinstall();
+      await sync();
+      await claimHabitList(db);
+      await sync();
+      await restoreBackup(db, backup, at(20));
+      await endsAtEight(backup.habits[0].syncKey);
+    });
+
+    it('also when the file is imported twice', async () => {
+      const backup = await backupThenReinstall();
+      await restoreBackup(db, backup, at(20));
+      await restoreBackup(db, backup, at(21));
+      await endsAtEight(backup.habits[0].syncKey);
+    });
+
+    it.each([['createdAt', iso(0)], ['no time at all', '']])('also when an entry has %s only', async (_what, createdAt) => {
+      const backup = await backupThenReinstall();
+      backup.entries = backup.entries.map(({ updatedAt: _u, ...e }) => (void _u, { ...e, createdAt }));
+      await restoreBackup(db, backup, at(20));
+      await endsAtEight(backup.habits[0].syncKey);
+    });
+
+    it('sends a day the server lacks with the time it was changed', async () => {
+      const backup = await backupThenReinstall();
+      store = new MemoryHabitStore();
+      await restoreBackup(db, backup, at(20));
+      minute = 30;
+      await sync();
+      expect((await server()).days).toMatchObject([{ value: 1, updatedAt: iso(0) }]);
+    });
+  });
+
+  it('a second restore on the same phone wins again', async () => {
+    await tap(1);
+    await sync();
+    const backup = { habits: await db.habits.toArray(), entries: await db.entries.toArray() };
+    minute = 10;
+    await tap(7);
+    await sync();
+    await restoreBackup(db, backup, at(20));
+    await restoreBackup(db, backup, at(21));
+    minute = 30;
+    await sync();
+    expect((await server()).days).toMatchObject([{ value: 1, updatedAt: iso(21) }]);
+  });
+
+  it('a backup from before keys existed keeps the keys of the habits it matches', async () => {
+    await tap(1);
+    await tap(2, 0, '2026-05-31');
+    const backup = { habits: await db.habits.toArray(), entries: await db.entries.where('date').equals('2026-05-31').toArray() };
+    expect(backup.habits.some((h) => h.syncKey)).toBe(false);
+    await sync();
+    const before = await server();
+    minute = 10;
+    await laptop(5);
+    await laptop(6, 10, '2026-05-31');
+
+    await restoreBackup(db, backup, at(20));
+    minute = 30;
+    expect(await sync()).toBe('ok');
+    const after = await server();
+    // water and bed were created in the same instant, so the time alone could swap them.
+    expect(after.habits!.list).toEqual(before.habits!.list);
+    expect(after.days.map((d) => [d.key, d.value])).toEqual([[before.habits!.list[0].key, 2], [before.habits!.list[0].key, 5]]);
+    expect([await valueOf(await habit(), '2026-05-31'), await valueOf(await habit())]).toEqual([2, 5]);
+  });
+
+  it('gives a key to one restored habit at most', async () => {
+    await sync();
+    const { syncKey, id: _id, ...bare } = await habit();
+    void _id;
+    await restoreBackup(db, { habits: [{ id: 1, ...bare }, { id: 2, ...bare }], entries: [] }, at(1));
+    expect((await db.habits.toArray()).map((h) => h.syncKey)).toEqual([syncKey, undefined]);
+    // Nor to a habit without one when the file already has it.
+    await restoreBackup(db, { habits: [{ id: 1, ...bare }, { id: 2, ...bare, syncKey }], entries: [] }, at(2));
+    expect((await db.habits.toArray()).map((h) => h.syncKey)).toEqual([undefined, syncKey]);
+  });
+
+  it('after a reinstall leaves the server list alone until this phone is chosen', async () => {
+    await tap(3);
+    await sync();
+    const before = await server();
+    db = new TendDB(`habit-sync-new-${n++}`);
+    await db.habits.add({ name: 'starter', emoji: '', target: 1, unit: '', order: 0, createdAt: iso(1) });
+    minute = 5;
+    calls = [];
+    expect(await sync()).toBe('other-list');
+    expect(calls.map((c) => c.method)).toEqual(['GET']);
+    expect(await server()).toMatchObject({ habits: before.habits, days: before.days });
+    expect([await db.entries.count(), await db.habitDays.count()]).toEqual([0, 0]);
+    expect((await habit('starter')).syncKey).toBeUndefined();
+
+    await claimHabitList(db);
+    expect(await sync()).toBe('ok');
+    expect((await server()).habits!.list.map((h) => h.name)).toEqual(['starter']);
   });
 
   it('cuts what the API would refuse', async () => {
@@ -360,6 +561,31 @@ describe('the switch and failures', () => {
     expect(await sync()).toBe('off');
     expect(calls.map((c) => c.method)).toEqual(['GET']);
     expect(await db.habitDays.count()).toBe(0);
+  });
+
+  it.each([
+    ['the key is removed', () => clearSyncKey()],
+    ['the key is replaced', () => setSyncKey('other')],
+    ['the switch is turned off', () => setHabitsShared(false)],
+  ])('sends nothing more once %s, even just before the POST', async (_what, act) => {
+    await tap(1);
+    during = act;
+    await sync();
+    expect(calls.map((c) => c.method)).toEqual(['GET']);
+
+    setSyncKey('phone');
+    setHabitsShared(true);
+    calls = [];
+    during = null;
+    db.habitDays.hook('creating', () => act()); // while the reply is being worked on
+    await sync();
+    expect(calls.map((c) => c.method)).toEqual(['GET']);
+  });
+
+  it('removing the key turns the switch off', () => {
+    clearSyncKey();
+    setSyncKey('phone');
+    expect(habitsShared()).toBe(false);
   });
 
   it('reports no key, a bad key, a server error and an unreadable reply', async () => {

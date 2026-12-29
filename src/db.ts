@@ -57,12 +57,14 @@ export type SyncedTask = {
 // IndexedDB can't index booleans, so dirty is 0 or 1.
 export type Todo = SyncedTask & { dirty: 0 | 1 };
 
-// The value and stamp of a habit's day last agreed with the server, or sent to it (see lib/sync/habits.ts).
+// What habit sync knows about a day (see lib/sync/habits.ts).
 export type HabitDay = {
   habitId: number;
   date: string;
-  value: number;
-  updatedAt: string;
+  value?: number; // value and stamp last agreed with the server, or sent to it
+  updatedAt?: string;
+  seen?: string; // the local change (its time on this device) that value stands for
+  changedAt?: string; // a change that entries and taps can't show: a cleared day, a restored backup
 };
 
 export class TendDB extends Dexie {

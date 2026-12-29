@@ -54,7 +54,7 @@ The merge runs as one Lua script inside Redis, so two simultaneous POSTs cannot 
 
 ## Weekly summary (`/api/weekly`)
 
-tend uploads each week's habit summary here so the laptop can write a Monday reflection note without the phone being on. It is a second Vercel function (`api/weekly.ts`) on the same Redis, with the same keys, bearer auth, 503 rules and no CORS. Only `GET`, `PUT` and `OPTIONS` exist.
+tend uploads each week's habit summary (habit names, days met, totals and notes) here whenever a key is saved, whether or not habits are shared, so the laptop can write a Monday reflection note without the phone being on. It is a second Vercel function (`api/weekly.ts`) on the same Redis, with the same keys, bearer auth, 503 rules and no CORS. Only `GET`, `PUT` and `OPTIONS` exist.
 
 `PUT /api/weekly` takes one week:
 
@@ -99,7 +99,9 @@ Merge rule: the list is replaced as a whole, only by one with a strictly newer `
 
 Days more than 62 days old are removed on every request. Status codes are the same as for tasks. Storage: `drift:habits` (a hash with `at` and `list`) and `drift:habits:days` (a hash keyed by `date|key`). Merge, trim and read run as one Lua script.
 
-The list has one owner, the phone; the laptop should only post `days`. In tend the switch **Settings, Share habits with my laptop** is off by default, and nothing goes to this endpoint until it is on. It shares the active habits and the last 31 days. A habit's key is a random UUID saved with the habit on its first sync, so it survives renames and is part of the JSON backup. The phone remembers, per habit and day, what it last agreed with the server (`habitDays` in IndexedDB) and works out from that what changed on which side.
+The list has one owner, the phone; the laptop should only post `days`. In tend the switch **Settings, Share habits with my laptop** is off by default, and nothing goes to this endpoint until it is on (the weekly summary above does not depend on it). Removing the key turns it off. It shares the active habits and the last 31 days. If the server already has a list and no habit on the phone was ever shared, as after a reinstall, tend neither sends nor applies anything until **Use this phone's habits instead** is chosen. A habit's key is a random UUID saved with the habit on its first sync, so it survives renames and is part of the JSON backup. The phone remembers, per habit and day, what it last agreed with the server (`habitDays` in IndexedDB) and works out from that what changed on which side. The time of a cleared or undone day is kept there too.
+
+Restoring a backup on the phone that shared the habits counts as changing the restored days of the last 31 at that moment, so they beat what the server has. Anywhere else, as after a reinstall, the restored days keep the time they were last changed, so newer values on the server win. Either way, days from the last 31 that the backup lacks come back from the server. Habits in a backup from before keys existed take over the key of the habit on the phone with the same name and creation time; one that was renamed since gets a new key.
 
 ## Fetching last week on the laptop
 

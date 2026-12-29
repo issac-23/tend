@@ -1,8 +1,8 @@
 import type { TendDB } from '../../db';
 import { DEBOUNCE_MS, FULL_SYNC_MS, INTERVAL_MS } from './config';
 import { onLocalChange } from './events';
-import { habitsShared, syncHabits } from './habits';
-import { getSyncKey, onSyncKeyChange } from './key';
+import { syncHabits } from './habits';
+import { getSyncKey, habitsShared, onSyncKeyChange } from './key';
 import { createRunner } from './runner';
 import { setStatus } from './status';
 import { syncOnce, type SyncCursor } from './sync';

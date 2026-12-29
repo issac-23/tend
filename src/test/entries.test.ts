@@ -1,19 +1,21 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import Dexie, { type Table } from 'dexie';
-import type { Habit, Entry, Tap } from '../db';
+import type { Habit, Entry, HabitDay, Tap } from '../db';
 import { adjustEntry, undoTap, restoreTap } from '../lib/entries';
 
-// A fresh in-memory db per test, mirroring schema v3.
+// A fresh in-memory db per test, mirroring the tables entries.ts uses.
 class TestDB extends Dexie {
   habits!: Table<Habit, number>;
   entries!: Table<Entry, number>;
   taps!: Table<Tap, number>;
+  habitDays!: Table<HabitDay, [number, string]>;
   constructor(name: string) {
     super(name);
     this.version(3).stores({
       habits: '++id, order, archivedAt',
       entries: '++id, habitId, date, [habitId+date]',
       taps: '++id, habitId, date, ts, [habitId+date]',
+      habitDays: '[habitId+date], date',
     });
   }
 }
@@ -240,5 +242,24 @@ describe('undoTap', () => {
     const e = await db.entries.where({ habitId: habit.id!, date }).first();
     expect(e?.value).toBe(1);
     expect(e?.note).toBe('felt sick');
+  });
+});
+
+describe('the time of a change that leaves nothing behind', () => {
+  it('is kept in habitDays, with no entry left to show, by an undo and by restoring an undone -1', async () => {
+    await adjustEntry(db, habit, date, +1, { clock });
+    const [plus] = await db.taps.toArray();
+    await undoTap(db, plus.id!, clock);
+    expect([await db.entries.count(), await db.taps.count()]).toEqual([0, 0]);
+    expect(await db.habitDays.toArray()).toEqual([{ habitId: habit.id, date, changedAt: clock().toISOString() }]);
+
+    const later = () => new Date('2026-05-13T13:00:00Z');
+    await adjustEntry(db, habit, date, +1, { clock });
+    await adjustEntry(db, habit, date, -1, { clock });
+    const minus = (await db.taps.toArray()).at(-1)!;
+    await undoTap(db, minus.id!, clock);
+    await restoreTap(db, minus, later);
+    expect(await db.entries.count()).toBe(0);
+    expect((await db.habitDays.get([habit.id!, date]))?.changedAt).toBe(later().toISOString());
   });
 });
