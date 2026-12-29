@@ -10,6 +10,7 @@ export type Habit = {
   createdAt: string;
   archivedAt?: string;
   onDeckAt?: string; // parked: kept around with its history but not actively tracked
+  syncKey?: string; // name of this habit on the server, set on its first sync; ids change on import, this doesn't
 };
 
 export const isActive = (h: Habit) => !h.archivedAt && !h.onDeckAt;
@@ -56,11 +57,22 @@ export type SyncedTask = {
 // IndexedDB can't index booleans, so dirty is 0 or 1.
 export type Todo = SyncedTask & { dirty: 0 | 1 };
 
+// What habit sync knows about a day (see lib/sync/habits.ts).
+export type HabitDay = {
+  habitId: number;
+  date: string;
+  value?: number; // value and stamp last agreed with the server, or sent to it
+  updatedAt?: string;
+  seen?: string; // the local change (its time on this device) that value stands for
+  changedAt?: string; // a change that entries and taps can't show: a cleared day, a restored backup
+};
+
 export class TendDB extends Dexie {
   habits!: Table<Habit, number>;
   entries!: Table<Entry, number>;
   taps!: Table<Tap, number>;
   todos!: Table<Todo, string>;
+  habitDays!: Table<HabitDay, [number, string]>;
 
   constructor(name = 'tend') {
     super(name);
@@ -112,6 +124,10 @@ export class TendDB extends Dexie {
       entries: '++id, habitId, date, [habitId+date]',
       taps: '++id, habitId, date, ts, [habitId+date]',
       todos: 'id, status, category, dirty',
+    });
+    // v5: what habit sync last agreed with the server. New table only; existing data is untouched.
+    this.version(5).stores({
+      habitDays: '[habitId+date], date',
     });
   }
 }

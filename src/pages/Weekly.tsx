@@ -62,7 +62,7 @@ export default function Weekly() {
         {copiedPrompt ? 'Copied — paste into Claude Code' : 'Copy weekly prompt'}
       </button>
       <p className="text-[11px] text-muted text-center leading-relaxed mb-4">
-        Paste into Claude Code in your terminal (or claude.ai if you're on the go). Nothing is sent until you paste — no API charges, no quota burned.
+        Paste into Claude Code in your terminal (or claude.ai if you're on the go). Nothing goes to Claude until you paste — no API charges, no quota burned.
       </p>
 
       <button

@@ -54,7 +54,7 @@ The merge runs as one Lua script inside Redis, so two simultaneous POSTs cannot 
 
 ## Weekly summary (`/api/weekly`)
 
-tend uploads each week's habit summary here so the laptop can write a Monday reflection note without the phone being on. It is a second Vercel function (`api/weekly.ts`) on the same Redis, with the same keys, bearer auth, 503 rules and no CORS. Only `GET`, `PUT` and `OPTIONS` exist.
+tend uploads each week's habit summary (habit names, days met, totals and notes) here whenever a key is saved, whether or not habits are shared, so the laptop can write a Monday reflection note without the phone being on. It is a second Vercel function (`api/weekly.ts`) on the same Redis, with the same keys, bearer auth, 503 rules and no CORS. Only `GET`, `PUT` and `OPTIONS` exist.
 
 `PUT /api/weekly` takes one week:
 
@@ -71,6 +71,37 @@ Rule per week: last writer wins on `updatedAt`, strictly newer replaces, a tie k
 Status codes: 200 ok, 204 OPTIONS, 400 invalid body or week, 401 bad or missing key, 404 no record, 405 other methods, 413 body too large, 503 sync not configured, 500 storage error.
 
 Storage: one hash, `drift:weekly`, keyed by `weekStart`. The write and the trim run as one Lua script, like the task merge.
+
+## Habits (`/api/habits`)
+
+Lets the phone and a laptop dashboard tick the same habits. It is another Vercel function (`api/habits.ts`) on the same Redis, with the same keys, bearer auth, 503 rules and no CORS. Only `GET`, `POST` and `OPTIONS` exist.
+
+`GET /api/habits` returns everything kept. `habits` is `null` until a list has been posted:
+
+```json
+{
+  "habits": {
+    "at": "2026-06-01T08:00:00.000Z",
+    "list": [{ "key": "3f0c...", "name": "water", "emoji": "💧", "target": 8, "unit": "glasses", "order": 0 }]
+  },
+  "days": [{ "key": "3f0c...", "date": "2026-06-01", "value": 3, "updatedAt": "2026-06-01T11:30:00.000Z" }],
+  "serverTime": "2026-06-01T12:00:00.000Z"
+}
+```
+
+`POST /api/habits` takes `{ "habits": { "at", "list" }, "days": [ ... ] }`, both optional, and returns the same full shape after the merge.
+
+- A list item is `{ key, name (up to 200 chars), emoji (up to 40), target (0 to 1000000), unit (up to 50), order (0 to 100) }`, at most 100 of them. A key is 1 to 64 letters, digits, `-` or `_`.
+- A day is `{ key, date (a real YYYY-MM-DD in the device's local time), value (0 to 1000000), updatedAt }`, at most 1000 in one POST. A `value` of 0 means unticked and is stored like any other value.
+- Unknown keys are rejected and the body is at most 1 MB.
+
+Merge rule: the list is replaced as a whole, only by one with a strictly newer `at`. Days merge per key and date: the incoming one wins only if its `updatedAt` is strictly newer. An `at` or `updatedAt` more than 5 minutes ahead of the server clock, or a `date` more than one day ahead of the server's UTC date, is skipped and the rest is merged; compare the reply with what you sent to notice. A device with a slow clock should stamp a change to a day at least 1 ms after the `updatedAt` it last saw for that day.
+
+Days more than 62 days old are removed on every request. Status codes are the same as for tasks. Storage: `drift:habits` (a hash with `at` and `list`) and `drift:habits:days` (a hash keyed by `date|key`). Merge, trim and read run as one Lua script.
+
+The list has one owner, the phone; the laptop should only post `days`. In tend the switch **Settings, Share habits with my laptop** is off by default, and nothing goes to this endpoint until it is on (the weekly summary above does not depend on it). Removing the key turns it off. It shares the active habits and the last 31 days. If the server already has a list and no habit on the phone was ever shared, as after a reinstall, tend neither sends nor applies anything until **Use this phone's habits instead** is chosen. A habit's key is a random UUID saved with the habit on its first sync, so it survives renames and is part of the JSON backup. The phone remembers, per habit and day, what it last agreed with the server (`habitDays` in IndexedDB) and works out from that what changed on which side. The time of a cleared or undone day is kept there too.
+
+Restoring a backup on the phone that shared the habits counts as changing the restored days of the last 31 at that moment, so they beat what the server has. Anywhere else, as after a reinstall, the restored days keep the time they were last changed, so newer values on the server win. Either way, days from the last 31 that the backup lacks come back from the server. Habits in a backup from before keys existed take over the key of the habit on the phone with the same name and creation time; one that was renamed since gets a new key.
 
 ## Fetching last week on the laptop
 

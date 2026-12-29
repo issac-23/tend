@@ -3,8 +3,11 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Habit } from '../db';
 import { notifEnabled, setNotifEnabled, notifHour, setNotifHour, requestNotifPermission, registerPeriodicSync } from '../lib/notify';
 import { Download, Upload, Bell, ArchiveRestore, Trash2, RefreshCw } from 'lucide-react';
-import { getSyncKey, setSyncKey, clearSyncKey, maskKey } from '../lib/sync/key';
+import { restoreBackup } from '../lib/backup';
+import { getSyncKey, setSyncKey, clearSyncKey, maskKey, habitsShared, setHabitsShared } from '../lib/sync/key';
 import { testKey, type KeyTest } from '../lib/sync/client';
+import { claimHabitList, type HabitOutcome } from '../lib/sync/habits';
+import { setStatus, useSyncStatus } from '../lib/sync/status';
 import { disablePush, enablePush, getPushState, type PushResult, type PushState } from '../lib/push';
 import HabitReorderList from '../components/HabitReorderList';
 
@@ -15,6 +18,61 @@ const TEST_COPY: Record<KeyTest | 'testing', string> = {
   offline: "Can't reach the server. You're offline, or it timed out.",
   error: "The server answered with an error. Sync may not be set up yet, or try again in a minute.",
 };
+
+const HABITS_COPY: Record<HabitOutcome, string> = {
+  ok: 'Habits are in sync.',
+  offline: 'Offline. Changes are saved and sent later.',
+  unauthorized: 'Key not accepted.',
+  error: "Couldn't reach sync, will retry.",
+  'other-list': 'The server already has a habit list, maybe an earlier one from this phone. Nothing is shared from here yet.',
+  off: 'Syncing...',
+  'no-key': 'Syncing...',
+};
+
+function ShareHabits() {
+  const [on, setOn] = useState(habitsShared());
+  const { habits } = useSyncStatus();
+
+  function toggle() {
+    setHabitsShared(!on);
+    setOn(habitsShared());
+  }
+
+  async function takeOver() {
+    await claimHabitList(db);
+    setStatus({ habits: null });
+  }
+
+  return (
+    <div className="mt-4">
+      <div className="flex items-center justify-between mb-1">
+        <span id="share-habits" className="text-sm">Share habits with my laptop</span>
+        <button
+          onClick={toggle}
+          className={`relative w-11 h-6 rounded-full transition-colors ${on ? 'bg-white' : 'bg-surface2'}`}
+          aria-pressed={on}
+          aria-labelledby="share-habits"
+        >
+          <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full transition-transform ${on ? 'bg-black translate-x-5' : 'bg-muted translate-x-0'}`} />
+        </button>
+      </div>
+      <p className="text-[11px] text-muted leading-relaxed">
+        Habit names and the last 31 days go to your private server. Turn it on on one device only.
+      </p>
+      {on && <p role="status" className="text-[11px] text-muted mt-2">{HABITS_COPY[habits ?? 'off']}</p>}
+      {on && habits === 'other-list' && (
+        <>
+          <p className="text-[11px] text-muted mt-1 leading-relaxed">
+            First turn sharing off on any other phone or browser, or the two lists keep replacing each other.
+          </p>
+          <button onClick={takeOver} className="mt-2 px-4 py-2.5 rounded-xl bg-surface2 text-sm active:scale-95 transition-transform">
+            Use this phone's habits instead
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
 
 function DriftSync() {
   const [saved, setSaved] = useState(getSyncKey());
@@ -45,7 +103,8 @@ function DriftSync() {
     <section className="bg-surface rounded-2xl p-4 mb-4">
       <div className="text-xs uppercase tracking-wider text-muted mb-2">drift sync</div>
       <p className="text-[11px] text-muted mb-3 leading-relaxed">
-        Paste this device's key to share your To-do list with drift on your computer. It's kept on this device only.
+        Paste this device's key to share your To-do list with drift on your computer. The key is kept on this device only.
+        With a key saved, tend also sends a weekly summary to your private server: habit names, totals and notes.
       </p>
       {saved ? (
         <>
@@ -74,6 +133,7 @@ function DriftSync() {
               {TEST_COPY[result]}
             </p>
           )}
+          <ShareHabits />
         </>
       ) : (
         <div className="flex gap-2">
@@ -217,15 +277,9 @@ export default function Settings() {
     try {
       const data = JSON.parse(text);
       if (!Array.isArray(data.habits) || !Array.isArray(data.entries)) throw new Error('bad format');
-      if (!confirm(`Replace current data with ${data.habits.length} habits and ${data.entries.length} entries?`)) return;
-      await db.transaction('rw', db.habits, db.entries, async () => {
-        await db.habits.clear();
-        await db.entries.clear();
-        const newIds = await db.habits.bulkAdd(data.habits.map((h: { id?: number } & Record<string, unknown>) => { const { id: _id, ...rest } = h; void _id; return rest; }), { allKeys: true });
-        const idMap = new Map(data.habits.map((h: { id?: number }, i: number) => [h.id, newIds[i]]));
-        // An entry whose habit isn't in the file is kept, with a negative id so it can't land on a new habit.
-        await db.entries.bulkAdd(data.entries.map((en: { id?: number; habitId: number } & Record<string, unknown>) => { const { id: _id, ...rest } = en; void _id; return { ...rest, habitId: idMap.get(en.habitId) ?? -Math.abs(en.habitId) }; }));
-      });
+      const comesBack = habitsShared() ? ' Days from the last 31 that are missing from the file come back from the server.' : '';
+      if (!confirm(`Replace current data with ${data.habits.length} habits and ${data.entries.length} entries?${comesBack}`)) return;
+      await restoreBackup(db, data);
       alert('Imported.');
     } catch (err) {
       alert('Could not import: ' + (err instanceof Error ? err.message : 'unknown error'));

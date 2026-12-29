@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { db, type Habit } from '../db';
+import { markChanged } from '../lib/entries';
 import { todayKey, prettyDate, isToday } from '../lib/dates';
 import { X, Trash2, Pencil } from 'lucide-react';
 import HabitDialog from './HabitDialog';
@@ -13,6 +14,7 @@ type Props = {
 export default function HabitSheet({ habit, date, onClose }: Props) {
   const target = date ?? todayKey();
   const [value, setValue] = useState(0);
+  const [loaded, setLoaded] = useState(0);
   const [note, setNote] = useState('');
   const [entryId, setEntryId] = useState<number | undefined>();
   const [editing, setEditing] = useState(false);
@@ -22,6 +24,7 @@ export default function HabitSheet({ habit, date, onClose }: Props) {
     (async () => {
       const e = await db.entries.where({ habitId: habit.id!, date: target }).first();
       setValue(e?.value ?? 0);
+      setLoaded(e?.value ?? 0);
       setNote(e?.note ?? '');
       setEntryId(e?.id);
     })();
@@ -33,31 +36,36 @@ export default function HabitSheet({ habit, date, onClose }: Props) {
     if (!habit) return;
     const now = new Date().toISOString();
     await db.transaction('rw', db.entries, db.taps, async () => {
-      const existing = entryId ? await db.entries.get(entryId) : undefined;
+      // Read again: sync may have added, changed or removed the entry while the sheet was open.
+      const existing = await db.entries.where({ habitId: habit!.id!, date: target }).first();
       const prevValue = existing?.value ?? 0;
-      if (entryId) {
-        await db.entries.update(entryId, {
-          value,
+      // Saving only a note keeps a synced value, and doesn't make the value look newer.
+      const touched = value !== loaded;
+      const nextValue = touched ? value : prevValue;
+      const stamp = touched ? { updatedAt: now } : {};
+      if (existing) {
+        await db.entries.update(existing.id!, {
+          value: nextValue,
           note: note.trim() || undefined,
-          updatedAt: now,
+          ...stamp,
         });
-      } else if (value > 0 || note.trim()) {
+      } else if (nextValue > 0 || note.trim()) {
         await db.entries.add({
           habitId: habit!.id!,
           date: target,
-          value,
+          value: nextValue,
           note: note.trim() || undefined,
           createdAt: now,
-          updatedAt: now,
+          ...stamp,
         });
       }
-      const delta = value - prevValue;
+      const delta = nextValue - prevValue;
       if (delta !== 0) {
         await db.taps.add({
           habitId: habit!.id!,
           date: target,
           delta,
-          value,
+          value: nextValue,
           ts: now,
         });
       }
@@ -71,9 +79,14 @@ export default function HabitSheet({ habit, date, onClose }: Props) {
       return;
     }
     if (!confirm(`Clear ${isToday(target) ? "today's" : prettyDate(target) + "'s"} entry for "${habit.name}"?`)) return;
-    await db.transaction('rw', db.entries, db.taps, async () => {
-      await db.entries.delete(entryId);
-      await db.taps.where({ habitId: habit!.id!, date: target }).delete();
+    const day = { habitId: habit.id!, date: target };
+    await db.transaction('rw', db.entries, db.taps, db.habitDays, async () => {
+      const existing = await db.entries.where(day).first();
+      await db.entries.where(day).delete();
+      await db.taps.where(day).delete();
+      // Clearing just a note keeps the time the value got to 0.
+      const changedAt = existing && (existing.value > 0 ? new Date().toISOString() : existing.updatedAt);
+      if (changedAt) await markChanged(db, day.habitId, target, changedAt);
     });
     onClose();
   }
