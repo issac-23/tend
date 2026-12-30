@@ -24,6 +24,11 @@ export const WEEKLY_KEEP_SENT = 4;
 export const REQUEST_TIMEOUT_MS = 10_000;
 /** How often to sync while the tab is visible. */
 export const INTERVAL_MS = 30_000;
+/**
+ * How often that also asks for habits. An idle to-do check costs one database command, a habit
+ * check about six: every 30 s all day would use up the free plan's 500,000 a month on its own.
+ */
+export const HABIT_INTERVAL_MS = 5 * 60_000;
 /** Pull the whole list again this often, in case a change reached the server without a revision. */
 export const FULL_SYNC_MS = 24 * 60 * 60 * 1000;
 /** Wait after a local change before syncing, so a burst of edits is one request. */
