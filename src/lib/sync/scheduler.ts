@@ -1,5 +1,5 @@
 import type { TendDB } from '../../db';
-import { DEBOUNCE_MS, FULL_SYNC_MS, INTERVAL_MS } from './config';
+import { DEBOUNCE_MS, FULL_SYNC_MS, HABIT_INTERVAL_MS, INTERVAL_MS } from './config';
 import { onLocalChange } from './events';
 import { syncHabits } from './habits';
 import { getSyncKey, habitsShared, onSyncKeyChange } from './key';
@@ -15,12 +15,15 @@ export const syncSettled = () => current;
 /**
  * Starts syncing: on open, on `online`, when the tab becomes visible, after
  * local changes (debounced) and every INTERVAL_MS while visible. Habits follow the
- * to-dos in the same cycle when they are shared. Returns a stop function.
+ * to-dos in the same cycle when they are shared, but after a check that
+ * got through the timer waits HABIT_INTERVAL_MS. Returns a stop function.
  */
 export function startSync(db: TendDB): () => void {
   // shortcut: in memory, so every app open pulls the whole list once; save it when lists get long.
   let cursor: SyncCursor = { since: 0 };
   let cursorFrom = Date.now();
+  let habitsDue = true; // set by everything but the timer
+  let habitsAt = 0;
 
   const runner = createRunner(async () => {
     const key = getSyncKey();
@@ -43,10 +46,16 @@ export function startSync(db: TendDB): () => void {
         ? { syncing: false, last: 'ok', lastSyncAt: Date.now() }
         : { syncing: false, last: out.status },
     );
-    setStatus({ habits: await syncHabits(db, { key }) });
+    if (!habitsDue && Date.now() - habitsAt < HABIT_INTERVAL_MS) return;
+    habitsDue = false;
+    habitsAt = 0; // only an answer from the server starts the wait: a failed check is tried again on the next tick
+    const habits = await syncHabits(db, { key });
+    if (habits === 'ok' || habits === 'other-list') habitsAt = Date.now();
+    setStatus({ habits });
   });
 
   const trigger = () => {
+    habitsDue = true;
     current = runner.request();
   };
   let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -61,7 +70,7 @@ export function startSync(db: TendDB): () => void {
     if (!document.hidden) trigger();
   };
   const tick = setInterval(() => {
-    if (!document.hidden) trigger();
+    if (!document.hidden) current = runner.request();
   }, INTERVAL_MS);
 
   // Table hooks fire for every add, update and delete, bulk ones included.
